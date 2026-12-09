@@ -1,0 +1,14 @@
+vllm-ascend-demystified
+Copyright 2026 contributors to this educational repository.
+
+Educational control-flow reconstruction informed by:
+- vLLM: Copyright contributors to the vLLM project, Apache License 2.0.
+  https://github.com/vllm-project/vllm
+- vLLM-Ascend: Copyright Huawei Technologies Co., Ltd. and contributors,
+  Apache License 2.0.
+  https://github.com/vllm-project/vllm-ascend
+
+The educational files are simplified, newly written explanations and symbolic
+implementations. They are not an official vLLM or Qwen distribution.
+Qwen3.8-Flash-Next model configuration is referenced for architecture identity;
+no model weights are distributed and no model-weight license is granted here.

@@ -1,0 +1,88 @@
+"""MRV2 主干：状态更新 -> batch/metadata -> forward -> 独立 sample/pool。
+
+真实 MRV2 将请求打包成连续 token 轴一次执行。为方便单步阅读，这里逐 Work
+生成符号子图，保留全 batch 的图 descriptor、query offsets 和 DP 同步入口。
+"""
+from vllm.v1.request import RunnerResult
+from vllm.v1.sample.rejection_sampler import rejection_sample
+from vllm.v1.spec_decode.mtp import MTPSpeculator
+from vllm.model_executor.layers.pooler.seqwise.methods import Pooler
+from vllm.v1.worker.gpu.model_state import ModelState
+
+
+class GPUModelRunner:
+    def __init__(self, config, backend, model, parallel, graphs, pcp, lifecycle):
+        self.c, self.b, self.model, self.p = config, backend, model, parallel
+        self.graphs, self.pcp, self.lifecycle = graphs, pcp, lifecycle
+        self.state = ModelState(backend)
+        self.speculator = MTPSpeculator(config, backend)
+        self.pooler = Pooler(backend, config.pool_method)
+        self.execute_model_state = []
+        self.next_drafts = {}
+
+    def execute_model(self, schedule, intermediates=None, embeddings=None):
+        self.execute_model_state = []
+        count = sum(len(w.token_ids) for w in schedule.work)
+        prefill = any(w.is_prefill for w in schedule.work)
+        desc = self.graphs.dispatch(count, prefill)
+        if self.c.parallel.dp > 1:
+            self.b.emit("DP.sync_graph_mode_and_padding", local=desc,
+                        inactive="dummy forward if sharing EP collectives; same collective sequence")
+        self.b.emit("MRV2.prepare_packed_batch", count=count,
+                    metadata="request_to_slot, query_start_loc, seq_lens, block_tables",
+                    descriptor=desc)
+        outputs = {}
+        for work in schedule.work:
+            meta = self.state.prepare(work)
+            self.state.checkpoint(work)
+            ids = self.b.emit("input_ids", ids=work.token_ids)
+            positions = self.b.emit("positions", begin=work.start, count=len(work.token_ids))
+            ids, meta = self.pcp.partition(ids, meta, work.is_prefill)
+            intermediate = (intermediates or {}).get(work.request_id)
+            self.lifecycle.before_forward("model")
+            hidden = self.graphs.run(desc, lambda: self.model.forward(
+                ids, positions, meta, work.is_prefill,
+                embeddings=(embeddings or {}).get(work.request_id), intermediate=intermediate))
+            aux = None
+            if isinstance(hidden, tuple):
+                hidden, aux = hidden
+                aux = self.pcp.restore(aux)
+            hidden = self.pcp.restore(hidden)
+            outputs[work.request_id] = hidden
+            self.execute_model_state.append((work, hidden, aux))
+        return outputs
+
+    def sample_tokens(self, grammar=None):
+        results = []
+        for work, hidden, aux in self.execute_model_state:
+            if work.is_prefill and not work.final_prompt_chunk:
+                self.state.commit(work, 0)
+                results.append(RunnerResult(work))
+                continue  # 中间 prompt chunk 不产生用户输出
+            logits = self.model.compute_logits(hidden)
+            if grammar is not None:
+                logits = self.b.emit("grammar.mask_logits", logits, grammar,
+                                     timing="after prior accepted tokens update FSM")
+            self.b.emit("sampler.penalties_temperature_topk_topp", logits)
+            # 符号后端没有 logits 数值。固定小词表示例仅用于展示状态流，不是模型预测。
+            probs = [0.1, 0.2, 0.7]
+            sampled, accepted = rejection_sample(list(work.draft),
+                [probs] * len(work.draft), [probs] * (len(work.draft) + 1), greedy=True)
+            self.b.emit("target.verify_drafts_and_sample_bonus", logits,
+                        draft=work.draft, accepted=accepted, symbolic_output=sampled)
+            self.state.commit(work, accepted)
+            results.append(RunnerResult(work, sampled, accepted))
+            if self.c.speculative_tokens:
+                self.speculator.propose(aux, sampled[-1])
+                self.next_drafts[work.request_id] = [2] * self.c.speculative_tokens
+        self.execute_model_state = []
+        return results
+
+    def pool(self):
+        results = []
+        for work, hidden, aux in self.execute_model_state:
+            self.state.commit(work, 0)
+            pooled = self.pooler.forward(hidden, work) if work.final_prompt_chunk else None
+            results.append(RunnerResult(work, pooled=pooled))
+        self.execute_model_state = []
+        return results

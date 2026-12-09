@@ -1,0 +1,97 @@
+"""统一 token 预算表达 prefill / decode / chunk / draft；运行队列优先。
+
+省去真实进程消息协议，但保留 admission、页不足抢占、结果提交和停止。
+"""
+from vllm.v1.request import Work, SchedulerOutput
+
+
+class Scheduler:
+    def __init__(self, config, cache):
+        self.c, self.cache = config, cache
+        self.requests = {}
+        self.running, self.waiting = [], []
+
+    def add_request(self, req):
+        self.requests[req.request_id] = req
+        self.waiting.append(req)
+
+    def preempt(self, req):
+        self.cache.free(req)
+        req.computed = req.reserved = 0
+        req.draft.clear()
+        req.epoch += 1
+        req.status = "WAITING"
+        self.running.remove(req)
+        self.waiting.append(req)
+
+    def schedule(self):
+        out, budget = SchedulerOutput(), self.c.token_budget
+        for req in list(self.running) + list(self.waiting):
+            if budget == 0:
+                break
+            if not req.encoder_ready or not req.remote_kv_ready:
+                continue  # E / PD 的异步传输未完成，不能推进 computed
+            if req.reserved:
+                continue  # 教学版每请求最多一个在途批次；跨请求 CPU/NPU 可重叠
+            if req.status == "WAITING":
+                req.computed = self.cache.get_computed_blocks(req)
+            start = req.computed
+            n = min(req.demand, budget, self.c.max_length - start)
+            prefill = start < len(req.prompt)
+            if prefill:
+                n = min(n, self.c.chunk_size, len(req.prompt) - start)
+                # Hybrid 前缀快照必须对齐：中间 chunk 截在块边界。
+                if start + n < len(req.prompt):
+                    n = n // self.c.block_size * self.c.block_size
+            if n <= 0:
+                continue
+            blocks = self.cache.allocate_slots(req, start + n)
+            if blocks is None:
+                victims = [r for r in self.running if r is not req and not r.reserved
+                           and r.request_id not in {w.request_id for w in out.work}]
+                if victims:
+                    self.preempt(victims[-1])
+                    blocks = self.cache.allocate_slots(req, start + n)
+                if blocks is None:
+                    continue
+            if req.status == "WAITING":
+                self.waiting.remove(req)
+                self.running.append(req)
+                req.status = "RUNNING"
+            ids = tuple((req.tokens + req.draft)[start:start + n])
+            out.work.append(Work(req.request_id, req.epoch, start, ids, prefill,
+                                 start + n == len(req.prompt), blocks,
+                                 tuple(req.draft[:max(0, n - 1)]) if not prefill else ()))
+            req.reserved = n
+            budget -= n
+        return out
+
+    def update_from_output(self, results):
+        for result in results:
+            w = result.work
+            req = self.requests[w.request_id]
+            if req.epoch != w.epoch or req.status == "FINISHED":
+                continue
+            # Decode 输入是上次生成 token + 本轮草稿；bonus/correction 尚未被计算。
+            req.computed = w.start + (1 + result.accepted_drafts if w.draft else len(w.token_ids))
+            req.reserved = 0
+            req.draft.clear()
+            req.output.extend(result.sampled[:req.max_tokens - len(req.output)])
+            self.cache.trim(req)
+            self.cache.cache_blocks(req)
+            done = (result.pooled is not None or len(req.output) >= req.max_tokens
+                    or req.computed >= self.c.max_length or 0 in result.sampled)
+            if done:
+                req.status = "FINISHED"
+                self.running.remove(req)
+                self.cache.free(req)
+
+    def abort(self, request_id):
+        req = self.requests[request_id]
+        req.epoch += 1
+        req.status = "FINISHED"
+        for queue in (self.running, self.waiting):
+            if req in queue:
+                queue.remove(req)
+        # 真正异步设备仍在读写时，应等 completion event 再释放；引擎负责 drain。
+        self.cache.free(req)

@@ -1,0 +1,5 @@
+[project]
+name = "vllm-ascend-demystified"
+version = "0.1.0"
+description = "中文源码教学：Qwen3.8-Flash-Next 与 vLLM / Ascend 核心链路"
+requires-python = ">=3.11"
