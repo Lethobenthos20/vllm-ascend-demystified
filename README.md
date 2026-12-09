@@ -2,6 +2,15 @@
 
 Status: current — 教学代码，参考快照固定于 2026-12-10。
 
+“2026-12-10”是本仓选择、核对参考快照的日期，不是上游提交日期。时间统一按北京时间（UTC+08:00）列出：
+
+| 参考仓库 | 固定 commit | AuthorDate | CommitDate |
+|---|---|---|---|
+| vLLM | [`650396c3f6a5680ebe20f9eee1a154050ea76f19`](https://github.com/vllm-project/vllm/commit/650396c3f6a5680ebe20f9eee1a154050ea76f19) | 2026-12-09 09:29:04 | 2026-12-09 09:29:04 |
+| vLLM-Ascend | [`cccd7e7fc6b33d043213679be8b239e3f7a0d047`](https://github.com/vllm-project/vllm-ascend/commit/cccd7e7fc6b33d043213679be8b239e3f7a0d047) | 2026-12-09 23:08:14 | 2026-12-09 23:08:14 |
+
+教学仓库维护与本次提交署名：[Lethobenthos20](https://github.com/Lethobenthos20)。参考源码的作者和贡献者归属仍见上游及 NOTICE。
+
 以 **Qwen3.8-Flash-Next** 为唯一模型，沿着请求、调度、缓存、并行执行、模型、采样和回传读懂推理框架。保留原仓库的关键目录与类名，中文注释解释状态为什么在这里改变。没有测试目录、模型权重、训练代码和模型家族集合。
 
 这是**符号教学实现**：Python 控制流与请求/页池状态能够运行；张量操作记录为有依赖的节点，不产生模型数值，也不连接真实通信、NPU、Mooncake 或 ACL Graph。输出 token `2` 来自显式固定的小词表示例，绝不是模型预测。文件里的 `emit(...)` 是数值/设备边界；调度、分配、映射、接受/拒绝和分支写在边界之外。
@@ -15,6 +24,8 @@ Status: current — 教学代码，参考快照固定于 2026-12-10。
 源码阅读路线和状态变化见 [核心链路](#appendix-core-flow)。截图各课程与新增特性逐项见 [特性覆盖表](#appendix-features)。全部源码依据见 [固定提交对照表](#appendix-sources)。
 
 公开 API 入口见 [examples/offline_api.py](examples/offline_api.py)：`from vllm import LLM, SamplingParams`，从 `generate/encode` 进入同一个 EngineCore。官方文档导航和本仓代码的对应见 [官方文档对照](#official-docs)。
+
+看不到某个特性时，先读 [vLLM 特性导航](vllm/README.md)：上游按职责分层，特性会横跨多个目录；本仓也合并了一部分公共层，不能把教学文件省略理解为上游不支持。新增 [MRV2、档位、padding、CacheSpec/Group](vllm/v1/worker/gpu/README.md) 和 [CUDA/Ascend 图路径对照](vllm_ascend/compilation/README.md)。
 
 ## 模型名称为何叫 Qwen4Exp
 
@@ -67,6 +78,7 @@ python -m examples.read_flow offload
 python -m examples.read_flow pool-mean
 python -m examples.read_flow lifecycle
 python -m examples.offline_api
+python -m examples.mrv2_layout
 ```
 
 每行 `%id = operation(%dependency...)` 表示一个语义节点。轨迹较长，可按 `QSA`、`MTP`、`ACL`、`HCCL`、`Pool` 搜索；先看入口源代码再按需展开轨迹。
@@ -221,7 +233,7 @@ block=4、prompt=8、chunk=4、max_new=4：
 | Flash Attention | [vllm_ascend/attention/flash_attention.py](vllm_ascend/attention/flash_attention.py) | 分 tile 在线 softmax 与 FA3 后端入口；独立于当前模型的稀疏层实现 |
 | RFork | [vllm_ascend/model_loader/rfork/rfork_loader.py](vllm_ascend/model_loader/rfork/rfork_loader.py) | 兼容 seed/lease→注册/传输→完成；清理后 fallback；shared_target 复用 |
 | 批次不变性 | [vllm_ascend/batch_invariant.py](vllm_ascend/batch_invariant.py) | 算子/tiling/规约/通信分派与每请求 RNG；符号轨迹不构成数值保证 |
-| 图模式 / 编译 | [vllm_ascend/compilation/acl_graph.py](vllm_ascend/compilation/acl_graph.py) | descriptor/bucket→compile/warmup/capture/replay→更新输入和参数 |
+| 图模式 / 编译 | [vLLM graph manager](vllm/v1/worker/gpu/cudagraph_utils.py)、[Ascend adapter](vllm_ascend/compilation/acl_graph.py) | 多维 descriptor、request/token 档位、DP 对齐、CUDA/ACL 编译捕获与参数更新 |
 | LoRA / 结构化输出 | [vllm_ascend/quantization/modelslim_config.py](vllm_ascend/quantization/modelslim_config.py) | 低秩增量、请求身份；grammar mask 与 accepted token 更新 |
 | Weight Offload / DBO / Sleep | [vllm_ascend/worker/lifecycle.py](vllm_ascend/worker/lifecycle.py) | prefetch/event、微批通信计算重叠边界、drain 与恢复 |
 
@@ -440,7 +452,7 @@ MoE 的 group GEMM、LoRA 增量、EPLB 权重迁移都必须携带正确 scales
 
 ### 图模式
 
-NONE 用 eager；PIECEWISE 将可捕获子图与动态图边界分开；FULL 捕获整个可支持的执行路径；FULL_DECODE_ONLY 只在 decode 使用 FULL。静态 input 地址不变，但 token IDs、seq_lens、block tables、QSA indices 等内容每步变化。输入复制与参数更新在 replay 前发生。
+NONE 用 eager；PIECEWISE 将可捕获子图与动态图边界分开；FULL 捕获整个可支持的执行路径；FULL_DECODE_ONLY 只在 decode 使用 FULL；FULL_AND_PIECEWISE 在 uniform decode 使用 FULL、mixed 使用 PIECEWISE，并按 backend 能力收窄。静态 input 地址不变，但 token IDs、seq_lens、block tables、QSA indices 等内容每步变化。输入复制与参数更新在 replay 前发生。
 
 逻辑 token 数不能被 bucket 容量替代。padding token 不能写真实 KV、参与 router load 或产生用户输出。图池和 workspace 要保持生命周期，weight offload、DMA 与多 stream 还需要在 capture/replay 前后正确同步。
 
@@ -452,8 +464,8 @@ NONE 用 eager；PIECEWISE 将可捕获子图与动态图边界分开；FULL 捕
 
 核对日期：2026-12-10。本文链接固定提交，避免 main 后续变更造成讲解漂移。
 
-- vLLM：`650396c3f6a5680ebe20f9eee1a154050ea76f19`（本地 origin/main 的公共提交）。
-- vLLM-Ascend：`cccd7e7fc6b33d043213679be8b239e3f7a0d047`（本地 origin/main 的公共提交）。
+- vLLM：`650396c3f6a5680ebe20f9eee1a154050ea76f19`，提交时间 2026-12-09 09:29:04 +08:00。
+- vLLM-Ascend：`cccd7e7fc6b33d043213679be8b239e3f7a0d047`，提交时间 2026-12-09 23:08:14 +08:00。
 - 初期还对照过 vLLM `bcf2be96120005e9aea171927f85055a6a5c0cf6` 的旧目录；最终 Qwen3.8 与主链按上述新快照组织。旧路径的合并/移动见教学目录。
 
 读取方式为 Git 对象中的干净源码；没有将本地工作区未提交改动或内部实验代码复制到此仓。两个快照用于流程教学，未验证它们组成生产可部署版本对。
@@ -526,7 +538,7 @@ NONE 用 eager；PIECEWISE 将可捕获子图与动态图边界分开；FULL 捕
 | 压缩 | 保留 | 不能据此推断 |
 |---|---|---|
 | 四层、hidden=64、8 专家 | 3 GDN + 1 QSA、PLE/HC/MoE/MTP | 实际参数量、速度、精度 |
-| 每 Work 单独生成子图 | MRV2 metadata、分支、状态提交 | 真实 packed batch 内核效率 |
+| 一个 graph descriptor 内逐 Work 展开模型子图 | 真正打包的 Python IDs/offsets/mask、request state slot、分支、状态提交 | 真实 packed tensor 内核效率 |
 | 每请求一批在途 | future 队列、reserved、epoch、drain | 已实现上游同请求 placeholder 流水 |
 | 抽象 hybrid 快照 | 共同可恢复边界、拒绝后回滚责任 | 实际显存分配与所有状态拷贝实现 |
 | 固定小词表概率 | 接受/拒绝算法、bonus 和 computed 关系 | 模型生成能力 |

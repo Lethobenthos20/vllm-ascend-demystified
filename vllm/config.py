@@ -32,8 +32,10 @@ class VllmConfig:
     chunk_size: int = 4
     max_length: int = 128
     prefix_cache: bool = True
-    graph: str = "FULL_DECODE_ONLY"  # NONE / PIECEWISE / FULL / FULL_DECODE_ONLY
+    graph: str = "FULL_DECODE_ONLY"  # 还支持 FULL_AND_PIECEWISE
     graph_buckets: tuple = (1, 2, 4, 8, 16)
+    graph_request_buckets: tuple = (1, 2, 4, 8)
+    graph_support: str = "UNIFORM_BATCH"  # backend capability: NEVER / UNIFORM_BATCH / ALWAYS
     quant: str = "W8A8_DYNAMIC"  # NONE / W8A16 / W4A16 / W8A8_DYNAMIC
     kv_dtype: str = "bf16"
     hisparse: bool = False
@@ -62,6 +64,8 @@ class VllmConfig:
 
     def validate(self):
         self.parallel.validate()
+        if self.graph not in ("NONE", "PIECEWISE", "FULL", "FULL_DECODE_ONLY", "FULL_AND_PIECEWISE"):
+            raise ValueError("unknown graph mode")
         if self.cache_backend not in ("none", "cpu", "ascendstore", "mooncake"):
             raise ValueError("unknown cache backend")
         # 来自 Ascend Qwen4ExpModel.__init__；不能把并行开关随意全开。
@@ -76,7 +80,7 @@ class VllmConfig:
         if self.speculative_method not in ("mtp", "dspark", "dflash", "ngram", "suffix"):
             raise ValueError("unknown speculative method")
         if self.adaptive_verification and (self.parallel.pp > 1 or self.lora
-                                           or self.graph not in ("FULL", "FULL_DECODE_ONLY")):
+                                           or self.graph not in ("FULL", "FULL_DECODE_ONLY", "FULL_AND_PIECEWISE")):
             raise ValueError("adaptive verification requires full decode graph without PP/LoRA")
         if self.layerwise_offload and self.role != "prefill":
             raise ValueError("本教学实现的 layerwise buffer reuse 只用于 Prefill")

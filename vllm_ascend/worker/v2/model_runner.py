@@ -24,6 +24,24 @@ class NPUModelRunner(GPUModelRunner):
         super().__init__(config, backend, model, parallel,
                          ACLGraphManager(config, backend), PCPManager(config, backend), lifecycle)
 
+    def prepare_inputs(self, schedule, descriptor):
+        batch = super().prepare_inputs(schedule, descriptor)
+        device_starts, device_kv_lens = list(batch.query_start_loc), list(batch.seq_lens)
+        tail = batch.num_tokens_after_padding - batch.num_tokens
+        if tail and descriptor.uniform_token_count is not None:
+            q = descriptor.uniform_token_count
+            device_starts = [i * q for i in range(batch.num_reqs_after_padding + 1)]
+        elif tail:
+            device_starts.append(batch.num_tokens_after_padding)
+            device_kv_lens.append(0)  # padding queries 使用额外 zero-KV dummy sequence
+        self.b.emit("Ascend.prepare_backend_padding_and_graph_parameters",
+                    actual_tokens=batch.num_tokens, graph_capacity=batch.num_tokens_after_padding,
+                    effective_query_starts=batch.query_start_loc, device_query_starts=device_starts,
+                    device_kv_lens=device_kv_lens, padded_slot_mapping=[-1] * tail,
+                    order="DP descriptor sync -> PCP partition/local layout -> backend-specific padding",
+                    protect="zero-length dummy requests, PAD_SLOT=-1, restore valid sampling rows")
+        return batch
+
     def execute_model(self, schedule, intermediates=None, embeddings=None):
         self.b.emit("Ascend.before_execute", actions="retire D2H, finish preemption stores before block reuse")
         output = super().execute_model(schedule, intermediates, embeddings)

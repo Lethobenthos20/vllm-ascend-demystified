@@ -4,8 +4,8 @@ class ModelState:
         self.b = backend
         self.accepted = {}
 
-    def prepare(self, work):
-        return self.b.emit("ModelState.bind_request_state", request=work.request_id,
+    def prepare(self, work, group_metadata=None):
+        return self.b.emit("ModelState.bind_request_state", group_metadata, request=work.request_id,
                            begin=work.start, block_table=work.blocks,
                            slot_mapping="block_table[position//B]*B + position%B",
                            state_indices="GDN conv+SSM, PLE conv, indexer partial-group")

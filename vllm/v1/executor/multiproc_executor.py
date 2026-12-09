@@ -38,3 +38,5 @@ class MultiprocExecutor:
 
     def shutdown(self):
         self.queue.shutdown(wait=True)
+        for worker in self.workers:
+            worker.runner.req_states.retire_all()

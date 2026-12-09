@@ -9,6 +9,9 @@ from vllm.v1.spec_decode.strategies import Speculator
 from vllm.model_executor.layers.pooler.seqwise.methods import Pooler
 from vllm.v1.worker.gpu.model_state import ModelState
 from vllm.v1.worker.gpu.sample.sampler import sampling_distribution
+from vllm.v1.kv_cache_interface import build_cache_config
+from vllm.v1.worker.gpu.attn_utils import init_attn_backend, prepare_attn
+from vllm.v1.worker.gpu.input_batch import InputBatch, RequestStates
 import math
 import random
 
@@ -24,40 +27,67 @@ class GPUModelRunner:
         self.next_drafts = {}
         self.rngs = {}
         self.draft_confidence = {}
+        self.req_states = RequestStates(backend)
+        self.cache_config = build_cache_config(config)
+        self.attn_groups = init_attn_backend(self.cache_config)
+        self.last_input_batch = None
+        self.b.emit("MRV2.bind_cache_groups_and_layer_views",
+                    pages={g.id: g.page_size_bytes for g in self.cache_config.groups},
+                    layer_to_group=self.cache_config.layer_to_group,
+                    note="synthetic layout bytes, not measured HBM; buffers are symbolic")
+
+    def prepare_inputs(self, schedule, descriptor):
+        batch = InputBatch.prepare(schedule, descriptor)
+        self.last_input_batch = batch
+        self.b.emit("MRV2.copy_packed_input_buffers", input_ids=batch.input_ids,
+                    positions=batch.positions, query_start_loc=batch.query_start_loc,
+                    seq_lens=batch.seq_lens, is_padding=batch.is_padding,
+                    logical_tokens=batch.num_tokens, physical_capacity=batch.num_tokens_after_padding)
+        return batch
 
     def execute_model(self, schedule, intermediates=None, embeddings=None):
         self.execute_model_state = []
+        self.req_states.update(schedule)
         count = sum(len(w.token_ids) for w in schedule.work)
         prefill = any(w.is_prefill for w in schedule.work)
-        desc = self.graphs.dispatch(count, prefill)
+        desc = self.graphs.dispatch(count, prefill, len(schedule.work),
+                                    [len(w.token_ids) for w in schedule.work])
         if self.c.parallel.dp > 1:
             self.b.emit("DP.sync_graph_mode_and_padding", local=desc,
                         inactive="dummy forward if sharing EP collectives; same collective sequence")
         self.b.emit("MRV2.prepare_packed_batch", count=count,
                     metadata="request_to_slot, query_start_loc, seq_lens, block_tables",
                     descriptor=desc)
-        outputs = {}
-        for work in schedule.work:
-            meta = self.state.prepare(work)
-            self.state.checkpoint(work)
-            ids = self.b.emit("input_ids", ids=work.token_ids)
-            positions = self.b.emit("positions", begin=work.start, count=len(work.token_ids))
-            ids, meta = self.pcp.partition(ids, meta, work.is_prefill)
-            intermediate = (intermediates or {}).get(work.request_id)
-            self.lifecycle.before_forward("model")
-            hidden = self.graphs.run(desc, lambda: self.model.forward(
-                ids, positions, meta, work.is_prefill,
-                embeddings=(embeddings or {}).get(work.request_id), intermediate=intermediate))
-            aux = None
-            if isinstance(hidden, tuple):
-                hidden, aux = hidden
-                aux = self.pcp.restore(aux)
-            hidden = self.pcp.restore(hidden)
-            outputs[work.request_id] = hidden
-            taps = self.b.emit("Target.capture_selected_aux_layers", *self.model.aux_taps,
-                               layers="matching draft checkpoint declares tap points")
-            self.execute_model_state.append((work, hidden, aux, taps))
-        return outputs
+        batch = self.prepare_inputs(schedule, desc)
+
+        def forward_batch():
+            # 一次 graph dispatch 包住整个逻辑 batch；逐 Work 展开模型子图方便阅读。
+            outputs = {}
+            for index, work in enumerate(schedule.work):
+                group_meta = prepare_attn(self.b, work, self.cache_config, self.attn_groups,
+                                          self.req_states.slots[work.request_id])
+                meta = self.state.prepare(work, group_meta)
+                self.state.checkpoint(work)
+                begin, end = batch.query_start_loc[index:index + 2]
+                ids = self.b.emit("input_ids", ids=batch.input_ids[begin:end])
+                positions = self.b.emit("positions", values=batch.positions[begin:end])
+                ids, meta = self.pcp.partition(ids, meta, work.is_prefill)
+                intermediate = (intermediates or {}).get(work.request_id)
+                self.lifecycle.before_forward("model")
+                hidden = self.model.forward(ids, positions, meta, work.is_prefill,
+                    embeddings=(embeddings or {}).get(work.request_id), intermediate=intermediate)
+                aux = None
+                if isinstance(hidden, tuple):
+                    hidden, aux = hidden
+                    aux = self.pcp.restore(aux)
+                hidden = self.pcp.restore(hidden)
+                outputs[work.request_id] = hidden
+                taps = self.b.emit("Target.capture_selected_aux_layers", *self.model.aux_taps,
+                                   layers="matching draft checkpoint declares tap points")
+                self.execute_model_state.append((work, hidden, aux, taps))
+            return outputs
+
+        return self.graphs.run(desc, forward_batch)
 
     def sample_tokens(self, grammar=None):
         results = []

@@ -10,6 +10,7 @@ class Scheduler:
         self.c, self.cache = config, cache
         self.requests = {}
         self.running, self.waiting = [], []
+        self.finished = []
 
     def add_request(self, req):
         self.requests[req.request_id] = req
@@ -25,7 +26,8 @@ class Scheduler:
         self.waiting.append(req)
 
     def schedule(self):
-        out, budget = SchedulerOutput(), self.c.token_budget
+        out, budget = SchedulerOutput(finished=self.finished), self.c.token_budget
+        self.finished = []
         for req in list(self.running) + list(self.waiting):
             if budget == 0:
                 break
@@ -86,6 +88,7 @@ class Scheduler:
                     or req.computed >= self.c.max_length or 0 in result.sampled)
             if done:
                 req.status = "FINISHED"
+                self.finished.append(req.request_id)
                 self.running.remove(req)
                 self.cache.free(req)
 
@@ -93,6 +96,7 @@ class Scheduler:
         req = self.requests[request_id]
         req.epoch += 1
         req.status = "FINISHED"
+        self.finished.append(request_id)
         for queue in (self.running, self.waiting):
             if req in queue:
                 queue.remove(req)

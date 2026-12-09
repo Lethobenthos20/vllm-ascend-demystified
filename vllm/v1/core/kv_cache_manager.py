@@ -4,6 +4,7 @@
 此处状态快照只表示已经存在，不存数值；不能当真实 HBM 内存模型。
 """
 from vllm.v1.core.block_pool import BlockPool
+from vllm.v1.kv_cache_interface import build_cache_config
 from vllm_ascend.distributed.kv_transfer.kv_pool.store import (
     CPUOffloadingConnector, AscendStoreConnector, MooncakeStoreConnector)
 
@@ -11,6 +12,8 @@ from vllm_ascend.distributed.kv_transfer.kv_pool.store import (
 class KVCacheManager:
     def __init__(self, config, backend=None):
         self.c = config
+        self.spec_config = build_cache_config(config)
+        # 此页池 ID 代表各 group 的一束页。真实 coordinator 可按 group 独立分配/复用。
         self.pool = BlockPool(config.num_blocks)
         self.tables = {}
         self.hybrid_snapshots = {}  # key -> GDN(conv, SSM) + PLE conv + indexer partial state
