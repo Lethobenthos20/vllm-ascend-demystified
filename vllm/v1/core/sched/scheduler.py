@@ -61,7 +61,8 @@ class Scheduler:
             ids = tuple((req.tokens + req.draft)[start:start + n])
             out.work.append(Work(req.request_id, req.epoch, start, ids, prefill,
                                  start + n == len(req.prompt), blocks,
-                                 tuple(req.draft[:max(0, n - 1)]) if not prefill else ()))
+                                 tuple(req.draft[:max(0, n - 1)]) if not prefill else (),
+                                 req.sampling, tuple(req.tokens)))
             req.reserved = n
             budget -= n
         return out
@@ -77,6 +78,8 @@ class Scheduler:
             req.reserved = 0
             req.draft.clear()
             req.output.extend(result.sampled[:req.max_tokens - len(req.output)])
+            if result.pooled is not None:
+                req.pool_output = result.pooled
             self.cache.trim(req)
             self.cache.cache_blocks(req)
             done = (result.pooled is not None or len(req.output) >= req.max_tokens

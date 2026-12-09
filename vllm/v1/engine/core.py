@@ -72,7 +72,7 @@ class EngineCore:
             self.commit(self.inflight.popleft())
         self.scheduler.abort(request_id)
 
-    def run(self, max_steps=128):
+    def run(self, max_steps=128, shutdown_on_exit=True):
         try:
             for _ in range(max_steps):
                 if not self.scheduler.running and not self.scheduler.waiting and not self.inflight:
@@ -83,4 +83,5 @@ class EngineCore:
                     self.step()
             raise RuntimeError("No progress: inspect memory capacity, block/chunk budget or connector readiness")
         finally:
-            self.executor.shutdown()
+            if shutdown_on_exit:
+                self.executor.shutdown()

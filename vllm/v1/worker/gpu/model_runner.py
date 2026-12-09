@@ -8,6 +8,9 @@ from vllm.v1.sample.rejection_sampler import rejection_sample
 from vllm.v1.spec_decode.mtp import MTPSpeculator
 from vllm.model_executor.layers.pooler.seqwise.methods import Pooler
 from vllm.v1.worker.gpu.model_state import ModelState
+from vllm.v1.worker.gpu.sample.sampler import sampling_distribution
+import math
+import random
 
 
 class GPUModelRunner:
@@ -19,6 +22,7 @@ class GPUModelRunner:
         self.pooler = Pooler(backend, config.pool_method)
         self.execute_model_state = []
         self.next_drafts = {}
+        self.rngs = {}
 
     def execute_model(self, schedule, intermediates=None, embeddings=None):
         self.execute_model_state = []
@@ -55,6 +59,11 @@ class GPUModelRunner:
     def sample_tokens(self, grammar=None):
         results = []
         for work, hidden, aux in self.execute_model_state:
+            if work.sampling.prompt_logprobs is not None and work.is_prefill:
+                logits = self.model.compute_logits(hidden)
+                self.b.emit("prompt_logprobs.log_softmax_and_gather_next_prompt_ids", logits,
+                            start=work.start, first_token="no preceding context; return None",
+                            chunks="carry last logit across chunk boundary; not numerical in this demo")
             if work.is_prefill and not work.final_prompt_chunk:
                 self.state.commit(work, 0)
                 results.append(RunnerResult(work))
@@ -63,11 +72,18 @@ class GPUModelRunner:
             if grammar is not None:
                 logits = self.b.emit("grammar.mask_logits", logits, grammar,
                                      timing="after prior accepted tokens update FSM")
-            self.b.emit("sampler.penalties_temperature_topk_topp", logits)
+            params = work.sampling
+            self.b.emit("sampler.penalties_temperature_topk_topp", logits,
+                        temperature=params.temperature, top_k=params.top_k, top_p=params.top_p,
+                        repetition_penalty=params.repetition_penalty)
             # 符号后端没有 logits 数值。固定小词表示例仅用于展示状态流，不是模型预测。
-            probs = [0.1, 0.2, 0.7]
+            toy_logits = [math.log(x) for x in (0.1, 0.2, 0.7)]
+            distributions = [sampling_distribution(toy_logits, params,
+                work.token_history + work.draft[:i]) for i in range(len(work.draft) + 1)]
+            rng = self.rngs.setdefault(work.request_id, random.Random(params.seed))
             sampled, accepted = rejection_sample(list(work.draft),
-                [probs] * len(work.draft), [probs] * (len(work.draft) + 1), greedy=True)
+                [[0.1, 0.2, 0.7]] * len(work.draft), distributions,
+                greedy=params.temperature == 0, rng=rng)
             self.b.emit("target.verify_drafts_and_sample_bonus", logits,
                         draft=work.draft, accepted=accepted, symbolic_output=sampled)
             self.state.commit(work, accepted)

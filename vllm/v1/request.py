@@ -1,5 +1,6 @@
 """只保留改变调度决策的状态；token ID 用整数，数值输出是教学占位值。"""
 from dataclasses import dataclass, field
+from vllm.sampling_params import SamplingParams
 
 
 @dataclass
@@ -17,6 +18,9 @@ class Request:
     mm_hash: str = ""
     encoder_ready: bool = True
     remote_kv_ready: bool = True
+    sampling: SamplingParams = field(default_factory=SamplingParams)
+
+    pool_output: object = None
 
     @property
     def tokens(self):
@@ -37,6 +41,8 @@ class Work:
     final_prompt_chunk: bool
     blocks: tuple[int, ...]
     draft: tuple[int, ...] = ()
+    sampling: SamplingParams = field(default_factory=SamplingParams)
+    token_history: tuple[int, ...] = ()  # penalties 使用完整已确认历史，不能只看当前 chunk
 
 
 @dataclass

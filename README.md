@@ -14,6 +14,8 @@ Status: current — 教学代码，参考快照固定于 2026-12-10。
 
 源码阅读路线和状态变化见 [核心链路](#appendix-core-flow)。截图各课程与新增特性逐项见 [特性覆盖表](#appendix-features)。全部源码依据见 [固定提交对照表](#appendix-sources)。
 
+公开 API 入口见 [examples/offline_api.py](examples/offline_api.py)：`from vllm import LLM, SamplingParams`，从 `generate/encode` 进入同一个 EngineCore。官方文档导航和本仓代码的对应见 [官方文档对照](#official-docs)。
+
 ## 模型名称为何叫 Qwen4Exp
 
 用户所说的 Qwen3.8Next，在官方 `Qwen/Qwen3.8-Flash-Next` 的配置里，`architectures` 是 `Qwen4ExpForConditionalGeneration`、`model_type` 是 `qwen4_exp`。上游实现位于 **`vllm/models/qwen4_exp/`**，不在旧的 `vllm/model_executor/models/qwen3_next.py`。Ascend 包装复用上游 `amd/model.py` 的控制流，替换设备算子。这也是本仓保留 `amd` 路径的原因。
@@ -64,6 +66,7 @@ python -m examples.read_flow eplb
 python -m examples.read_flow offload
 python -m examples.read_flow pool-mean
 python -m examples.read_flow lifecycle
+python -m examples.offline_api
 ```
 
 每行 `%id = operation(%dependency...)` 表示一个语义节点。轨迹较长，可按 `QSA`、`MTP`、`ACL`、`HCCL`、`Pool` 搜索；先看入口源代码再按需展开轨迹。
@@ -223,7 +226,9 @@ block=4、prompt=8、chunk=4、max_new=4：
 | EPD | `distributed/ec_transfer/.../connector.py`、`examples/read_flow.py epd` | E feature→EC→P prefill→Hybrid KV→D 实际进入 decode 调度 | 控制流与符号骨干 |
 | LoRA | quant linear | base + alpha/r * B(Ax)、请求身份参与 prefix key | 符号骨干；未复刻 adapter manager |
 | structured output | engine/runner | bitmask→logits mask、只用 accepted tokens 更新 FSM | 符号骨干；未实现语法编译器 |
-| sampler | runner/rejection sampler | penalties/temperature/top-k/top-p 的调用位置、greedy/random reject | 部分数值算法与符号骨干 |
+| sampler | `sampling_params.py`、`worker/gpu/sample/sampler.py`、rejection sampler | 请求参数→完整历史 penalties→temperature→top-k/top-p→greedy/random reject | 玩具 logits 上的数值算法与符号骨干 |
+| 公开离线 API | `entrypoints/llm.py` | generate/encode→同一输入校验→调度；多次调用复用 engine | 控制流 |
+| Prompt LogProbs | runner、KV manager | 重算对应 prompt hidden、shift/gather 位置、跨 chunk 衔接；跳过 prefix 读命中 | 符号骨干；没有数值 logprob 输出 |
 | CPU weight offload | `worker/lifecycle.py` | prefetch→event→compute，图 capture 前需同步 | 契约与符号骨干 |
 | DBO / 多流重叠 | lifecycle、MoE | microbatch 通信/计算重叠、隔离 scratch 与 collective 顺序 | 契约；未实现 stream scheduler |
 | sleep/wake | lifecycle | drain→分 tag 释放→恢复权重→失效 prefix/重建图 | 符号骨干 |
@@ -541,3 +546,41 @@ Elastic EP、在线权重更新、不同 loader（netloader/rfork/bigtensor）�
 ### 验证记录
 
 验证仅针对本仓 Python 语法、导入、符号示例完成、文档链接和源码路径存在。没有增加或提交任何测试代码；没有运行真实 NPU，没有验证精度、性能、通信、图捕获或量化 kernel。详细交付检查结果写在仓库提交说明与交付消息中。
+
+<a id="official-docs"></a>
+
+## 官方文档与代码对照（2026-12-10 补充）
+
+文档用于解释公开接口和用户可见语义，固定提交源码用于定位实现。`stable`、`latest` 和 `main` 会变化，因此文档中列出的功能不自动成为本仓模型或所有组合的支持承诺。
+
+| 官方入口 | 本仓对应 | 这次落实的内容 |
+|---|---|---|
+| [Contributing / Job Board](https://docs.vllm.ai/en/stable/contributing/#job-board) | 维护与继续阅读的入口 | Job Board 是社区入门任务导航，不是推理特性清单；不把待办任务描述成已实现功能 |
+| [Using vLLM](https://docs.vllm.ai/en/stable/usage/) | `entrypoints/llm.py` 与 `entrypoints/openai/api_server.py` | 离线与服务入口都汇合到同一调度/执行链，避免把两种调用方式误解成两个模型执行实现 |
+| [API Reference](https://docs.vllm.ai/en/stable/api/) | `config.py`、`sampling_params.py`、`v1/request.py` | 全局 engine 配置、每请求生成参数、调度状态分别传递；pooling 教学任务仍用 config.task 选择 |
+| [Ascend 中文用户指南（用户提供的地址）](https://docs.vllm.ai/projects/vllm-ascend-cn/zh-cn/latest/user_guide/index.html) | Ascend 平台、worker、graph、connector | 直接访问已核对到概览；浏览工具未能展开时使用官方新路径与仓库中的对应指南交叉核对 |
+
+### 公开入口与请求参数
+
+`LLM.generate(prompts, SamplingParams) → OpenAIServing.add_request → Request.sampling → SchedulerOutput.Work.sampling → runner → sampler`。`LLM.encode` 用相同模型 forward，但切到 pool 分支。这里共用 `OpenAIServing` 的小型输入适配器以省去一层重复封装，不代表上游离线接口依赖 HTTP 服务。
+
+`SamplingParams` 是每请求参数，不能放进全局 `VllmConfig` 后让整个 batch 被迫共用同一 temperature。新示例演示同一 engine 多次生成和池化适配器入口；输出仍然来自玩具 logits。
+
+采样函数保留 repetition penalty、temperature、top-k、top-p 的数值顺序，seed 控制每请求 RNG。投机验证按各候选位置扩展已确认历史，再取对应 target 分布；草稿分布仍为显式固定示例。真实上游还有更多 processors、输出类型和加速实现，见 [SamplingParams 文档](https://docs.vllm.ai/en/stable/api/vllm/sampling_params/) 与 [固定源码中的 Sampler](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/v1/worker/gpu/sample/sampler.py)。
+
+请求 prompt logprobs 时需要重算 prompt 对应 hidden/logits，因此本仓禁用该请求的 prefix **读命中**；已计算块仍可正常发布给后续请求。只保留 log-softmax/shift/gather 的符号节点，未提供数值 logprob API 返回。源码入口：[LLM](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/entrypoints/llm.py)、[SamplingParams](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/sampling_params.py)。
+
+### Ascend：分别核对模型、单特性和组合
+
+继续阅读时依次检查 [支持的模型](https://docs.vllm.ai/projects/ascend/zh-cn/main/user_guide/support_matrix/supported_models.html)、[支持的特性](https://docs.vllm.ai/projects/ascend/zh-cn/main/user_guide/support_matrix/supported_features.html) 和 [特性矩阵](https://docs.vllm.ai/projects/ascend/zh-cn/main/user_guide/support_matrix/feature_matrix.html)。本仓覆盖表描述教学代码的展开程度，和官方生产支持矩阵不是同一张表。
+
+| 需要特别区分 | 代码/原理边界 |
+|---|---|
+| 通用 HiSparse 与 QSA HiSparse | 通用 MLA/SFA 文档有按硬件和 KV dtype 划分的路径；本仓 BF16 校验来自固定快照 `models/qwen4_exp/hisparse.py`，不能推广成“所有 HiSparse 都只支持 BF16” |
+| KV Cache Pool 与 Prefix Cache | Prefix 在本实例识别已计算前缀；外部 KV pool 还需查存储、分配本地页、加载完成后推进 computed。不能只增加一个 hash dict 就声称实现外部池 |
+| KVPP 与 PP | KVPP 分配历史 KV 的存储/传输归属，PP 分配模型层计算；此快照 KVPP 面向非混合 MLA/SFA，不能直接给当前混合 Qwen4Exp 添加开关宣称支持 |
+| Pooling 与模型能力 | 框架的 encode/embed/classify/score 等任务需要对应 pooler/head 和受支持模型；本仓只提供同一模型上的教学 pooler |
+| 细粒度 TP 与普通 TP | 子模块可使用不同通信组；本仓保留普通组边界，没有复刻细粒度组重建与权重重分片 |
+| Runtime Guard、CPU binding、指标与 tracing | 属于运行时观察/资源与故障诊断层；不改变 decoder 数学流程，本仓未模拟其生产后端 |
+
+这些新增阅读入口来自 [Ascend 特性指南](https://docs.vllm.ai/projects/ascend/zh-cn/main/user_guide/feature_guide/index.html)。具体限制优先核对固定提交文档：[HiSparse](https://github.com/vllm-project/vllm-ascend/blob/cccd7e7fc6b33d043213679be8b239e3f7a0d047/docs/source/user_guide/feature_guide/hisparse.md)、[KVPP](https://github.com/vllm-project/vllm-ascend/blob/cccd7e7fc6b33d043213679be8b239e3f7a0d047/docs/source/user_guide/feature_guide/kvpp.md)。未展开的机制继续明确列出，不用文档中的“可用”替代本仓中的实际调用实现。

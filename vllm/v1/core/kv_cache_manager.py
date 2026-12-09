@@ -18,7 +18,8 @@ class KVCacheManager:
         return (req.adapter, req.mm_hash, tuple(req.tokens[:end]))
 
     def get_computed_blocks(self, req):
-        if not self.c.prefix_cache or self.c.task == "pool":
+        if not self.c.prefix_cache or self.c.task == "pool" or req.sampling.prompt_logprobs is not None:
+            # prompt logprobs 需要对应位置 hidden/logits，不能只拿已缓存 KV 跳过计算。
             return 0
         ids = []
         # 至少留一个 token 重算 logits；只复用完整块，并检查所有状态组。
