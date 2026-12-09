@@ -16,6 +16,7 @@ class QSAAttention:
         raw_kv = self.q.cache_write(self.b.emit("pack_KV", k, v))
         written = (self.hot.write(raw_kv, meta) if self.hot else
                    self.b.emit("QSA.store_raw_KV", raw_kv, meta))
+        self.last_kv_write = written  # layerwise 存储消费真实写入依赖，而非 hidden states
         index_k = self.b.emit("QSA.indexer_key_projection", x)
         groups = self.b.emit("QSA.compress_complete_groups", index_k, meta,
                              ratio=4, carry="partial group across chunks, committed states only")

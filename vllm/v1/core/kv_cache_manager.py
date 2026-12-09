@@ -4,20 +4,27 @@
 此处状态快照只表示已经存在，不存数值；不能当真实 HBM 内存模型。
 """
 from vllm.v1.core.block_pool import BlockPool
+from vllm_ascend.distributed.kv_transfer.kv_pool.store import (
+    CPUOffloadingConnector, AscendStoreConnector, MooncakeStoreConnector)
 
 
 class KVCacheManager:
-    def __init__(self, config):
+    def __init__(self, config, backend=None):
         self.c = config
         self.pool = BlockPool(config.num_blocks)
         self.tables = {}
         self.hybrid_snapshots = {}  # key -> GDN(conv, SSM) + PLE conv + indexer partial state
+        stores = {"cpu": CPUOffloadingConnector, "ascendstore": AscendStoreConnector,
+                  "mooncake": MooncakeStoreConnector}
+        self.external = stores[config.cache_backend](backend) if config.cache_backend in stores else None
 
     def key(self, req, end):
         # 完整前缀元组代替链式哈希；adapter、多模态身份都参与，避免错误复用。
         return (req.adapter, req.mm_hash, tuple(req.tokens[:end]))
 
     def get_computed_blocks(self, req):
+        if req.request_id in self.tables:
+            return len(self.tables[req.request_id]) * self.c.block_size
         if not self.c.prefix_cache or self.c.task == "pool" or req.sampling.prompt_logprobs is not None:
             # prompt logprobs 需要对应位置 hidden/logits，不能只拿已缓存 KV 跳过计算。
             return 0
@@ -27,9 +34,18 @@ class KVCacheManager:
             key = self.key(req, end)
             block = self.pool.cache.get(key)
             if block is None or key not in self.hybrid_snapshots:
-                break
+                extkey = self.external.identity(self.c, key) if self.external else None
+                if self.external is None or not self.external.contains(extkey):
+                    break
+                allocated = self.pool.allocate(1)
+                if allocated is None:
+                    break
+                block = allocated[0]
+                self.hybrid_snapshots[key] = self.external.load(extkey, block)
+                self.pool.publish(block, key)
+            else:
+                self.pool.touch([block])
             ids.append(block)
-        self.pool.touch(ids)
         self.tables[req.request_id] = ids
         return len(ids) * self.c.block_size
 
@@ -52,6 +68,9 @@ class KVCacheManager:
             key = self.key(req, end)
             self.hybrid_snapshots[key] = ("GDN_conv_SSM", "PLE_conv", "QSA_indexer")
             self.pool.publish(ids[idx], key)
+            if self.external:
+                self.external.save(self.external.identity(self.c, key), self, ids[idx],
+                                   self.hybrid_snapshots[key])
 
     def trim(self, req):
         ids = self.tables[req.request_id]

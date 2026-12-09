@@ -8,6 +8,8 @@ from vllm.models.qwen4_exp.common.ple import PLELayer
 from vllm.models.qwen4_exp.common.qsa import QSAAttention
 from vllm.model_executor.layers.gdn import GatedDeltaNet
 from vllm_ascend.ops.fused_moe.fused_moe import FusedMoE
+from vllm_ascend.worker.layerwise_offload import LayerwiseOffloader
+from vllm_ascend.distributed.finegrained_tp import FineGrainedTP
 
 
 class Qwen4ExpDecoderLayer:
@@ -19,7 +21,7 @@ class Qwen4ExpDecoderLayer:
         self.attn = (GatedDeltaNet(backend, parallel, quant) if self.kind == "linear_attention"
                      else QSAAttention(config, backend, parallel, quant, hot))
         self.moe = FusedMoE(config, backend, parallel, quant, eplb)
-        self.ple = PLELayer(backend, parallel) if index == 1 else None
+        self.ple = PLELayer(backend, parallel, config) if index == 1 else None
 
     def forward(self, streams, ids, positions, meta, prefill):
         if self.ple:
@@ -42,16 +44,29 @@ class Qwen4ExpForConditionalGeneration:
         self.c, self.b, self.p = config, backend, parallel
         self.layers = {i: Qwen4ExpDecoderLayer(config, backend, parallel, quant, eplb, hot, i)
                        for i in parallel.layer_range(len(config.layers))}
+        self.layerwise = LayerwiseOffloader(backend) if config.layerwise_offload else None
+        self.aux_taps = []
+        self.fine_tp = FineGrainedTP(config, backend)
 
     def forward(self, ids, positions, meta, prefill, embeddings=None, intermediate=None):
         if self.p.coord[1] == 0:
-            x = embeddings if embeddings is not None else self.b.emit("vocab_parallel_embedding", ids)
+            x = embeddings if embeddings is not None else self.fine_tp.embedding(ids)
             x = self.p.shard_sequence(x)
             streams = self.b.emit("HC.expand_streams", x, count=self.c.hc_count)
         else:
             streams = self.p.shard_sequence(intermediate)
+        self.aux_taps = []
         for layer in self.layers.values():
-            streams = layer.forward(streams, ids, positions, meta, prefill)
+            layer_meta = meta
+            if self.layerwise and layer.kind == "indexed_attention":
+                reusable = self.layerwise.acquire(layer.i, "attention_KV_layout")
+                layer_meta = self.b.emit("Layerwise.bind_into_attention_metadata", meta, reusable)
+            streams = layer.forward(streams, ids, positions, layer_meta, prefill)
+            if self.layerwise and layer.kind == "indexed_attention":
+                self.layerwise.save_and_send(layer.i, "attention_KV_layout", layer.attn.last_kv_write)
+            self.aux_taps.append(self.b.emit("Target.aux_layer_tap", streams, layer=layer.i))
+        if self.layerwise:
+            self.layerwise.drain()
         # 显式 combine 已在每层完成；上游延迟 combine 必须在 PP 边界物化。
         if self.p.coord[1] < self.c.parallel.pp - 1:
             return self.p.gather_sequence(streams)
@@ -60,5 +75,5 @@ class Qwen4ExpForConditionalGeneration:
         return self.p.gather_sequence(final), self.p.gather_sequence(streams)
 
     def compute_logits(self, hidden):
-        local = self.b.emit("vocab_parallel_lm_head", hidden)
+        local = self.fine_tp.logits(hidden)
         return self.p.collective("all_gather_vocab", local) if self.p.c.tp > 1 else local

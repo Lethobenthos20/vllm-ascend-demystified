@@ -1,10 +1,14 @@
 """PD 的 scheduler 元数据与 worker 数据面分离；P 的页号不能当 D 的页号。
 传输抽象记录握手、拷贝、完成与回收，未连接 Mooncake 服务。
 """
+from vllm_ascend.distributed.kv_transfer.kv_p2p.mooncake_transfer import MooncakeTransferEngine
+
+
 class HybridConnector:
     def __init__(self, backend):
         self.b = backend
         self.pinned = {}
+        self.transport = MooncakeTransferEngine(backend)
 
     def pin_source(self, request_id, cache):
         ids = list(cache.tables[request_id])
@@ -24,7 +28,7 @@ class HybridConnector:
 
     def import_decode(self, ticket, destination_blocks):
         mapping = self.b.emit("PD.handshake_map_logical_to_destination_pages", ticket, destination_blocks)
-        transfer = self.b.emit("PD.async_read_or_write", mapping, transport="Mooncake/NIXL family boundary")
+        transfer = self.transport.transfer(mapping)
         done = self.b.emit("PD.wait_all_required_groups", transfer)
         self.b.emit("PD.ACK_release_source_pages", done)
         return self.b.emit("PD.mark_remote_KV_ready", done,

@@ -4,6 +4,7 @@
 节点按创建顺序编号；trace 给出依赖，便于查看两个特性是否真的发生调用。
 """
 from dataclasses import dataclass
+from threading import Lock
 
 
 @dataclass(frozen=True)
@@ -15,10 +16,15 @@ class Value:
 class SymbolicBackend:
     def __init__(self):
         self.nodes = []
+        self.invariant_policy = None
+        self.lock = Lock()  # 异步 CPU/worker 都可能记录节点，分配 ID 与 append 要一起完成
 
     def emit(self, name, *inputs, **attrs):
-        value = Value(len(self.nodes), name)
-        self.nodes.append((value, inputs, attrs))
+        if self.invariant_policy is not None:
+            name, attrs = self.invariant_policy.select(name, attrs)
+        with self.lock:
+            value = Value(len(self.nodes), name)
+            self.nodes.append((value, inputs, attrs))
         return value
 
     def dump(self):

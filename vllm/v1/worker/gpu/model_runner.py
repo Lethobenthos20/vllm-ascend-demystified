@@ -5,7 +5,7 @@
 """
 from vllm.v1.request import RunnerResult
 from vllm.v1.sample.rejection_sampler import rejection_sample
-from vllm.v1.spec_decode.mtp import MTPSpeculator
+from vllm.v1.spec_decode.strategies import Speculator
 from vllm.model_executor.layers.pooler.seqwise.methods import Pooler
 from vllm.v1.worker.gpu.model_state import ModelState
 from vllm.v1.worker.gpu.sample.sampler import sampling_distribution
@@ -18,11 +18,12 @@ class GPUModelRunner:
         self.c, self.b, self.model, self.p = config, backend, model, parallel
         self.graphs, self.pcp, self.lifecycle = graphs, pcp, lifecycle
         self.state = ModelState(backend)
-        self.speculator = MTPSpeculator(config, backend)
+        self.speculator = Speculator(config, backend)
         self.pooler = Pooler(backend, config.pool_method)
         self.execute_model_state = []
         self.next_drafts = {}
         self.rngs = {}
+        self.draft_confidence = {}
 
     def execute_model(self, schedule, intermediates=None, embeddings=None):
         self.execute_model_state = []
@@ -53,12 +54,14 @@ class GPUModelRunner:
                 aux = self.pcp.restore(aux)
             hidden = self.pcp.restore(hidden)
             outputs[work.request_id] = hidden
-            self.execute_model_state.append((work, hidden, aux))
+            taps = self.b.emit("Target.capture_selected_aux_layers", *self.model.aux_taps,
+                               layers="matching draft checkpoint declares tap points")
+            self.execute_model_state.append((work, hidden, aux, taps))
         return outputs
 
     def sample_tokens(self, grammar=None):
         results = []
-        for work, hidden, aux in self.execute_model_state:
+        for work, hidden, aux, taps in self.execute_model_state:
             if work.sampling.prompt_logprobs is not None and work.is_prefill:
                 logits = self.model.compute_logits(hidden)
                 self.b.emit("prompt_logprobs.log_softmax_and_gather_next_prompt_ids", logits,
@@ -89,14 +92,16 @@ class GPUModelRunner:
             self.state.commit(work, accepted)
             results.append(RunnerResult(work, sampled, accepted))
             if self.c.speculative_tokens:
-                self.speculator.propose(aux, sampled[-1])
-                self.next_drafts[work.request_id] = [2] * self.c.speculative_tokens
+                proposal = self.speculator.propose(aux, taps, sampled[-1],
+                                                   list(work.token_history) + sampled)
+                self.next_drafts[work.request_id] = proposal.ids
+                self.draft_confidence[work.request_id] = proposal.confidence
         self.execute_model_state = []
         return results
 
     def pool(self):
         results = []
-        for work, hidden, aux in self.execute_model_state:
+        for work, hidden, aux, taps in self.execute_model_state:
             self.state.commit(work, 0)
             pooled = self.pooler.forward(hidden, work) if work.final_prompt_chunk else None
             results.append(RunnerResult(work, pooled=pooled))

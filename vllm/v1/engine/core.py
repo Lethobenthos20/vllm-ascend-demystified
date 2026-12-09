@@ -10,13 +10,19 @@ from vllm.v1.core.sched.async_scheduler import AsyncScheduler
 from vllm.v1.executor.multiproc_executor import MultiprocExecutor
 from vllm.platforms import resolve_current_platform
 from vllm_ascend.distributed.kv_transfer.kv_p2p.mooncake_hybrid_connector import HybridConnector
+from vllm.v1.spec_decode.adaptive import allocate_verification
+from vllm_ascend.batch_invariant import BatchInvariantPolicy
 
 
 class EngineCore:
     def __init__(self, config, backend):
+        backend.invariant_policy = None
+        if config.batch_invariant:
+            backend.invariant_policy = BatchInvariantPolicy()
+            backend.emit("BatchInvariant.configure_deterministic_HCCL_and_operator_dispatch")
         resolve_current_platform(config, backend)
         self.c, self.b = config, backend
-        self.cache = KVCacheManager(config)
+        self.cache = KVCacheManager(config, backend)
         scheduler_cls = AsyncScheduler if config.async_scheduling else Scheduler
         self.scheduler = scheduler_cls(config, self.cache)
         self.executor = MultiprocExecutor(config, backend)
@@ -34,10 +40,23 @@ class EngineCore:
                     self.transfer_tickets[rid] = self.connector.export_prefill(
                         rid, row.work.blocks, row.sampled[0])
         self.scheduler.update_from_output(result)
-        for rid, drafts in self.executor.take_drafts().items():
+        proposals = self.executor.take_drafts()
+        for rid in list(proposals):
             req = self.scheduler.requests[rid]
-            if req.status != "FINISHED":
-                req.draft = drafts
+            if req.status == "FINISHED":
+                self.executor.workers[-1].runner.speculator.finish_request(req.tokens)
+                del proposals[rid]
+        lengths = {rid: len(ids) for rid, ids in proposals.items()}
+        if self.c.adaptive_verification and proposals:
+            confidence = self.executor.workers[-1].runner.draft_confidence
+            # 展示启动 profile 曲线的消费方式，数值是教学曲线，不是 NPU 测量。
+            costs = {n: 1.0 + 0.08 * n * n for n in range(1, self.c.token_budget + 1)}
+            lengths = allocate_verification({rid: confidence[rid] for rid in proposals}, costs)
+            self.b.emit("AdaptiveVerification.per_request_valid_lengths", lengths=lengths,
+                        graph="capacity=max_K, valid lengths decided separately")
+        for rid, drafts in proposals.items():
+            req = self.scheduler.requests[rid]
+            req.draft = drafts[:lengths[rid]]
         if self.c.structured_output:
             self.b.emit("grammar.advance_FSM_with_accepted_tokens_only")
         if self.c.eplb:
@@ -57,13 +76,15 @@ class EngineCore:
 
     def step_with_batch_queue(self):
         # 优先填队列，再回收最老批次；页仍由 reserved 持有，不能提前 free。
+        scheduled_new = False
         if len(self.inflight) < 2:
             schedule = self.scheduler.schedule()
             if schedule.work:
+                scheduled_new = True
                 grammar = self.b.emit("grammar.build_bitmask") if self.c.structured_output else None
                 self.inflight.append(self.executor.execute_model(schedule, grammar))
         if self.inflight:
-            if len(self.inflight) == 2 or self.inflight[0].done() or not self.scheduler.waiting:
+            if len(self.inflight) == 2 or self.inflight[0].done() or not scheduled_new:
                 return self.commit(self.inflight.popleft())
         return []
 

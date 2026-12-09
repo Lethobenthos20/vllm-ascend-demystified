@@ -183,56 +183,58 @@ block=4、prompt=8、chunk=4、max_new=4：
 
 <a id="appendix-features"></a>
 
-## 特性覆盖表
+## 框架级能力最小子集
 
+按框架能力列目录；模型内部 QSA/GDN/HC、Union GBSA、单个 kernel 不再作为同级特性。它们仍保留在唯一模型骨干与注释中，用来说明这些能力如何落到模型。
 
-“控制流”表示有具体 Python 状态更新/算法；“符号骨干”表示有实际调用分支和算子依赖，设备数值边界是 `emit`；“契约”表示仅保留集成位置和必须满足的约束。后两类都不代表经过 NPU 验证。入口均为相对仓库路径。
+表中的代码都保留入口和调用位置；设备/网络以符号节点表达。KVPP、通用 Flash Attention 以及受模型约束的细粒度子模块用独立机制示例，不能解释成 Qwen3.8 支持所有组合。异步 demo 每请求最多一批在途，完整同请求流水另有骨干说明。
 
-| 特性 | 入口 | 保留的原理与调用关系 | 层级 |
-|---|---|---|---|
-| 启动、插件、OOT 接入 | `vllm/platforms`、`vllm_ascend/platform.py` | config→platform→executor→worker→runner | 控制流 |
-| HTTP/离线入口 | `entrypoints/openai/api_server.py` | 校验→请求→scheduler、流式输出 | 控制流；无 HTTP 服务 |
-| continuous batching | `v1/core/sched/scheduler.py` | running/waiting、逐轮 token 预算、请求完成释放 | 控制流 |
-| chunked prefill | 同上 | 长 prompt 切块，hybrid 中间 chunk 对齐 | 控制流 |
-| KV page pool | `v1/core/block_pool.py` | allocate、refcount、touch、free、可回收缓存页 | 控制流 |
-| Prefix Cache | `v1/core/kv_cache_manager.py` | 完整前缀键、adapter/MM 身份、命中后跳过已算 token | 控制流 |
-| Hybrid KV manager | 同上、`worker/gpu/model_state.py` | 普通 KV、GDN、PLE、QSA 状态共同决定边界 | 控制流与符号快照 |
-| 抢占、恢复、取消 | scheduler、engine | 页不足重排、epoch 过滤旧结果、先 drain 后释放 | 控制流 |
-| MRV2 | `v1/worker/gpu/model_runner.py` | prepare metadata→execute→独立 sample/pool→postprocess | 控制流与符号骨干 |
-| TP | `distributed/parallel_state.py` | column/row 切权重，all_reduce/all_gather，vocab shard | 符号骨干 |
-| PP | executor、模型 `amd/model.py` | 本 stage 层范围、HC 边界物化、send/recv、末段采样 | 控制流与符号骨干 |
-| DP | runner、parallel_state | 请求副本、图模式和容量同步、空 rank collective 约束 | 符号骨干；无负载均衡服务 |
-| EP | `ops/fused_moe/fused_moe.py` | 同层跨 DP/PCP/TP 专家 dispatch/combine | 符号骨干 |
-| SP / HC-SP | parallel_state、model | token 轴切分、gather、reduce_scatter、PP 恢复全 token | 符号骨干 |
-| PCP | `worker/v2/pcp_manager.py` | prefill 切分、decode 分布差异、恢复采样顺序 | 符号骨干 |
-| DCP | parallel_state、QSA | TP 内 context 切分，稳定合并局部 softmax | 符号骨干；非组合兼容承诺 |
-| MoE 全链路 | `ops/fused_moe/fused_moe.py` | router→TopK→复制重排→dispatch→GMM/SwiGLU/GMM→combine→shared | 符号骨干 |
-| EPLB | `distributed/eplb/eplb_state.py` | 统计有效负载、逻辑/物理专家映射、副本、迁移 weight+scale 后发布 | 控制算法与符号骨干 |
-| GDN | `model_executor/layers/gdn.py` | causal conv、chunk/recurrent delta rule、Gated RMSNorm、conv+SSM 状态 | 符号骨干 |
-| QSA / indexer | `models/qwen4_exp/common/qsa.py` | 压缩索引选组、因果 TopK、完整 KV 行稀疏注意力 | 符号骨干 |
-| Union GBSA prefill | `vllm_ascend/models/qwen4_exp/attention_dispatch.py` | prefill 合并候选、逐 query 可见性，decode 单独路径 | 符号骨干 |
-| HiSparse | `vllm_ascend/hisparse/backend.py` | resident/Host/hot、decode swap-in、prefill staging、generation 防陈旧 | 符号骨干 |
-| sparse KV offload | `distributed/kv_transfer/sparse_kv_offload/` | token TopK→LRU miss 计划→当前 KV 注入→D2H/H2D→重映射→attention | 符号骨干；未复刻具体规划器 |
-| PLE / ngram | `models/qwen4_exp/common/ple.py` | 上文 token→ngram hash→Host 表→H2D→short conv→门控注入 | 符号骨干 |
-| HyperConnection | `common/hyperconnection.py` | 多路残差、低秩 gates、mix/combine、final mixer | 符号骨干 |
-| 图模式 / compile | `compilation/acl_graph.py` | NONE/PIECEWISE/FULL/DECODE_ONLY、bucket、warmup/capture/replay、静态地址 | 符号骨干 |
-| 异步调度 | engine、`sched/async_scheduler.py` | future 队列、在途引用、placeholders 对账、结果提交 | 控制流；同请求多批流水见异步章节 |
-| 投机 / MTP | `v1/spec_decode/mtp.py`、rejection sampler | target 多路 hidden→辅助层→草稿→target 验证→bonus→状态回滚 | 数值拒绝算法 + 符号骨干 |
-| 量化 | `quantization/modelslim_config.py` | method 选择、W8A8 activation scale、W4A16/W8A16、weight pack | 符号骨干 |
-| KV 量化 | 同上、Attention/QSA | cache scale 与权重量化独立；HiSparse BF16 约束 | 符号骨干 |
-| 池化 | `model_executor/layers/pooler/seqwise/methods.py` | hidden→LAST/MEAN/CLS→head/normalize，绕开 LM head | 符号骨干 |
-| 多模态、encoder cache | `multimodal/processing.py` | patch/vision/merge、MM cache key、placeholder、MRoPE | 符号骨干 |
-| PD | `distributed/kv_transfer/.../mooncake_hybrid_connector.py` | 源 pin→ticket→目的地页映射→传输→完成→ACK | 控制流与符号骨干 |
-| EPD | `distributed/ec_transfer/.../connector.py`、`examples/read_flow.py epd` | E feature→EC→P prefill→Hybrid KV→D 实际进入 decode 调度 | 控制流与符号骨干 |
-| LoRA | quant linear | base + alpha/r * B(Ax)、请求身份参与 prefix key | 符号骨干；未复刻 adapter manager |
-| structured output | engine/runner | bitmask→logits mask、只用 accepted tokens 更新 FSM | 符号骨干；未实现语法编译器 |
-| sampler | `sampling_params.py`、`worker/gpu/sample/sampler.py`、rejection sampler | 请求参数→完整历史 penalties→temperature→top-k/top-p→greedy/random reject | 玩具 logits 上的数值算法与符号骨干 |
-| 公开离线 API | `entrypoints/llm.py` | generate/encode→同一输入校验→调度；多次调用复用 engine | 控制流 |
-| Prompt LogProbs | runner、KV manager | 重算对应 prompt hidden、shift/gather 位置、跨 chunk 衔接；跳过 prefix 读命中 | 符号骨干；没有数值 logprob 输出 |
-| CPU weight offload | `worker/lifecycle.py` | prefetch→event→compute，图 capture 前需同步 | 契约与符号骨干 |
-| DBO / 多流重叠 | lifecycle、MoE | microbatch 通信/计算重叠、隔离 scratch 与 collective 顺序 | 契约；未实现 stream scheduler |
-| sleep/wake | lifecycle | drain→分 tag 释放→恢复权重→失效 prefix/重建图 | 符号骨干 |
-| Triton 算子、NPU 基础 | `ops/triton/rms_norm.py`、硬件文档 | grid/tile/mask/FP32 reduce、HBM/UB/MTE/Vector/Cube | 未进行设备验证的独立示意内核 |
+| 框架级能力 | 主要代码入口 | 保留的过程 |
+|---|---|---|
+| TP / DP / EP | [vllm/distributed/parallel_state.py](vllm/distributed/parallel_state.py) | 通道/请求/专家划分；通信组与 MoE dispatch/combine |
+| PP | [vllm/v1/executor/multiproc_executor.py](vllm/v1/executor/multiproc_executor.py) | 按层分 stage→传中间状态→末段采样→广播接受长度 |
+| SP | [vllm/distributed/parallel_state.py](vllm/distributed/parallel_state.py) | token 轴 shard→边界 gather→reduce_scatter，避免重复 TP 规约 |
+| PCP | [vllm_ascend/worker/v2/pcp_manager.py](vllm_ascend/worker/v2/pcp_manager.py) | prefill 上下文分配、局部 metadata 与全局顺序恢复 |
+| DCP | [vllm/distributed/parallel_state.py](vllm/distributed/parallel_state.py) | TP 内 context shard、稳定合并局部 softmax 统计 |
+| Fine-grained TP | [vllm_ascend/distributed/finegrained_tp.py](vllm_ascend/distributed/finegrained_tp.py) | 子模块独立 DP-axis TP 组；embedding/LMhead 接模型，其他模块有独立约束示例 |
+| EPLB | [vllm_ascend/distributed/eplb/eplb_state.py](vllm_ascend/distributed/eplb/eplb_state.py) | 负载统计→物理放置/副本→权重与 scale 迁移→边界发布 |
+| KV Cache 管理 | [vllm/v1/core/kv_cache_manager.py](vllm/v1/core/kv_cache_manager.py) | 页分配/refcount、hybrid 状态共同边界、抢占与回收 |
+| Prefix Cache | [vllm/v1/core/kv_cache_manager.py](vllm/v1/core/kv_cache_manager.py) | 完整前缀身份→本地/外部命中→已验证快照恢复→跳过重算 |
+| Chunked Prefill | [vllm/v1/core/sched/scheduler.py](vllm/v1/core/sched/scheduler.py) | token 预算切 chunk，与 decode 混合调度，保留跨块状态 |
+| 异步调度 | [vllm/v1/core/sched/async_scheduler.py](vllm/v1/core/sched/async_scheduler.py) | future 队列、reserved/placeholders、按序提交、epoch；demo 每请求一批在途 |
+| 投机推理：MTP / DSpark / DFlash / 变长验证 | [vllm/v1/spec_decode/strategies.py](vllm/v1/spec_decode/strategies.py) | 策略→草稿→target 验证→接受/回滚；adaptive 在请求间分配实际验证长度 |
+| 池化 | [vllm/model_executor/layers/pooler/seqwise/methods.py](vllm/model_executor/layers/pooler/seqwise/methods.py) | hidden→pool/head/normalize，跳过自回归 LM head；本模型教学适配 |
+| 量化（权重 / activation / KV） | [vllm_ascend/quantization/modelslim_config.py](vllm_ascend/quantization/modelslim_config.py) | method 选择、weight packing/scales、量化计算与 cache dtype 分开 |
+| 多模态 | [vllm/multimodal/processing.py](vllm/multimodal/processing.py) | encoder→features/cache→placeholder embedding→位置→decoder |
+| HiSparse | [vllm_ascend/hisparse/backend.py](vllm_ascend/hisparse/backend.py) | resident/Host/hot→选行 miss→DMA→物理映射→attention |
+| PD 分离 | [vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_hybrid_connector.py](vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_hybrid_connector.py) | P 源 pin→ticket→D 本地页→完整状态传输→ready→ACK |
+| EPD 分离 | [vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/connector.py](vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/connector.py) | E features 的 EC 传输与 P→D 的 KV 传输衔接 |
+| Mooncake | [vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_transfer.py](vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_transfer.py) | TransferEngine 地址传输；另有 Mooncake Store 对象 key 缓存分支 |
+| AscendStore / 外部 KV Pool | [vllm_ascend/distributed/kv_transfer/kv_pool/store.py](vllm_ascend/distributed/kv_transfer/kv_pool/store.py) | 外部块 key→分配目的页→异步加载→完成后增加 computed，跨 engine 复用 |
+| Layerwise KV Cache Offload | [vllm_ascend/worker/layerwise_offload.py](vllm_ascend/worker/layerwise_offload.py) | 逐层 KV ready→store/send→完成后允许兼容 buffer 复用 |
+| Sparse KV Cache Offload | [vllm_ascend/distributed/kv_transfer/sparse_kv_offload/sparse_kv_offload_manager.py](vllm_ascend/distributed/kv_transfer/sparse_kv_offload/sparse_kv_offload_manager.py) | Host 全量主 KV→TopK/LRU→当前 KV 注入→D2H/H2D→重映射 |
+| KV Cache CPU Offload | [vllm_ascend/distributed/kv_transfer/kv_pool/store.py](vllm_ascend/distributed/kv_transfer/kv_pool/store.py) | pinned Host LRU 与 D2H/H2D，独立于 PLE 权重 offload |
+| PLE Offload | [vllm_ascend/models/qwen4_exp/ple_embedding.py](vllm_ascend/models/qwen4_exp/ple_embedding.py) | 大权重表放 Host，仅取选中行；请求 ngram/conv 状态仍独立 |
+| 共享 Qwen PLE 表 | [vllm_ascend/models/qwen4_exp/ple_embedding.py](vllm_ascend/models/qwen4_exp/ple_embedding.py) | 不可变 BF16 owner→attach identity/generation→选行 fetch→last-use/lease |
+| KVPP | [vllm_ascend/distributed/kvpp.py](vllm_ascend/distributed/kvpp.py) | KV 层存储 owner 与计算并行分开；非混合 MLA/SFA 独立示例，禁止接 Qwen4Exp |
+| Encoder Cache Offload | [vllm_ascend/distributed/ec_transfer/ec_connector/cpu/connector.py](vllm_ascend/distributed/ec_transfer/ec_connector/cpu/connector.py) | encoder features→CPU mmap/LRU→H2D 恢复，buffer 由完成事件保护 |
+| Flash Attention | [vllm_ascend/attention/flash_attention.py](vllm_ascend/attention/flash_attention.py) | 分 tile 在线 softmax 与 FA3 后端入口；独立于当前模型的稀疏层实现 |
+| RFork | [vllm_ascend/model_loader/rfork/rfork_loader.py](vllm_ascend/model_loader/rfork/rfork_loader.py) | 兼容 seed/lease→注册/传输→完成；清理后 fallback；shared_target 复用 |
+| 批次不变性 | [vllm_ascend/batch_invariant.py](vllm_ascend/batch_invariant.py) | 算子/tiling/规约/通信分派与每请求 RNG；符号轨迹不构成数值保证 |
+| 图模式 / 编译 | [vllm_ascend/compilation/acl_graph.py](vllm_ascend/compilation/acl_graph.py) | descriptor/bucket→compile/warmup/capture/replay→更新输入和参数 |
+| LoRA / 结构化输出 | [vllm_ascend/quantization/modelslim_config.py](vllm_ascend/quantization/modelslim_config.py) | 低秩增量、请求身份；grammar mask 与 accepted token 更新 |
+| Weight Offload / DBO / Sleep | [vllm_ascend/worker/lifecycle.py](vllm_ascend/worker/lifecycle.py) | prefetch/event、微批通信计算重叠边界、drain 与恢复 |
+
+### 模块旁的细节与官方链接
+
+- [投机策略与变长验证](vllm/v1/spec_decode/README.md)
+- [缓存、Mooncake、AscendStore、卸载与 KVPP](vllm_ascend/distributed/kv_transfer/README.md)
+- [并行与 Fine-grained TP](vllm_ascend/distributed/README.md)
+- [PLE Offload 与共享表](vllm_ascend/models/qwen4_exp/README.md)
+- [RFork](vllm_ascend/model_loader/rfork/README.md)
+- [Flash Attention 与批次不变性](vllm_ascend/attention/README.md)
+
+新机制入口为 `python -m examples.framework_features <name>`。可选：`mtp`、`dspark`、`dflash`、`adaptive`、`ngram`、`suffix`、`cpu-kv`、`ascendstore`、`mooncake`、`layerwise`、`encoder-offload`、`ple-offload`、`shared-ple`、`fine-tp`、`fine-tp-components`、`batch-invariance`、`rfork`、`rfork-fallback`、`rfork-shared`、`flash`、`kvpp`。所有设备操作依然是教学符号节点，没有增加测试代码。
 
 ### 特性之间最容易误解的关系
 
@@ -539,7 +541,7 @@ NONE 用 eager；PIECEWISE 将可捕获子图与动态图边界分开；FULL 捕
 
 ### 其他上游特性的边界
 
-Elastic EP、在线权重更新、不同 loader（netloader/rfork/bigtensor）、多租户 LoRA 管理、distributed Ray 容错、性能监控/exporter、分布式 tracing、音频/语音、diffusion、其他模型专用 MLA/滑窗/多层共享等不在唯一模型的必要 forward 链上。覆盖表保留相关公共集成位置，但本仓没有逐个复刻这些生产实现。源码表是本次实际核对的主链范围，并非“逐行读完两个仓库全部文件”的声明。
+Elastic EP、在线权重更新、其他 loader（netloader/bigtensor）、多租户 LoRA 管理、distributed Ray 容错、性能监控/exporter、分布式 tracing、音频/语音、diffusion、其他模型专用 MLA/滑窗/多层共享等没有逐个复刻生产实现。RFork、共享 PLE、外部缓存与细粒度 TP 已有独立教学骨干，见框架级目录；其中模型不适用的机制明确使用独立示例。源码表是本次实际核对的主链范围，并非“逐行读完两个仓库全部文件”的声明。
 
 要求“一眼可读”与“两个生产仓库每项实现完全保真”不能同时满足；这里对压缩处逐项公开，避免用空类名冒充完整实现。进一步阅读可直接沿固定提交链接定位真实条件分支。
 
@@ -559,6 +561,7 @@ Elastic EP、在线权重更新、不同 loader（netloader/rfork/bigtensor）�
 | [Using vLLM](https://docs.vllm.ai/en/stable/usage/) | `entrypoints/llm.py` 与 `entrypoints/openai/api_server.py` | 离线与服务入口都汇合到同一调度/执行链，避免把两种调用方式误解成两个模型执行实现 |
 | [API Reference](https://docs.vllm.ai/en/stable/api/) | `config.py`、`sampling_params.py`、`v1/request.py` | 全局 engine 配置、每请求生成参数、调度状态分别传递；pooling 教学任务仍用 config.task 选择 |
 | [Ascend 中文用户指南（用户提供的地址）](https://docs.vllm.ai/projects/vllm-ascend-cn/zh-cn/latest/user_guide/index.html) | Ascend 平台、worker、graph、connector | 直接访问已核对到概览；浏览工具未能展开时使用官方新路径与仓库中的对应指南交叉核对 |
+| [Ascend 中文用户指南（新路径）](https://docs.vllm.ai/projects/ascend/zh-cn/latest/user_guide/index.html) | 框架级能力目录与模块旁 Markdown | 同时参考模型支持、单特性支持、组合矩阵；细节链接放入各能力对应代码目录 |
 
 ### 公开入口与请求参数
 
@@ -580,7 +583,7 @@ Elastic EP、在线权重更新、不同 loader（netloader/rfork/bigtensor）�
 | KV Cache Pool 与 Prefix Cache | Prefix 在本实例识别已计算前缀；外部 KV pool 还需查存储、分配本地页、加载完成后推进 computed。不能只增加一个 hash dict 就声称实现外部池 |
 | KVPP 与 PP | KVPP 分配历史 KV 的存储/传输归属，PP 分配模型层计算；此快照 KVPP 面向非混合 MLA/SFA，不能直接给当前混合 Qwen4Exp 添加开关宣称支持 |
 | Pooling 与模型能力 | 框架的 encode/embed/classify/score 等任务需要对应 pooler/head 和受支持模型；本仓只提供同一模型上的教学 pooler |
-| 细粒度 TP 与普通 TP | 子模块可使用不同通信组；本仓保留普通组边界，没有复刻细粒度组重建与权重重分片 |
+| 细粒度 TP 与普通 TP | embedding/LMhead 的 DP-axis 交换已接模型；o_proj/MLP 有带条件的独立机制示例，没有复刻设备权重重分片实现 |
 | Runtime Guard、CPU binding、指标与 tracing | 属于运行时观察/资源与故障诊断层；不改变 decoder 数学流程，本仓未模拟其生产后端 |
 
 这些新增阅读入口来自 [Ascend 特性指南](https://docs.vllm.ai/projects/ascend/zh-cn/main/user_guide/feature_guide/index.html)。具体限制优先核对固定提交文档：[HiSparse](https://github.com/vllm-project/vllm-ascend/blob/cccd7e7fc6b33d043213679be8b239e3f7a0d047/docs/source/user_guide/feature_guide/hisparse.md)、[KVPP](https://github.com/vllm-project/vllm-ascend/blob/cccd7e7fc6b33d043213679be8b239e3f7a0d047/docs/source/user_guide/feature_guide/kvpp.md)。未展开的机制继续明确列出，不用文档中的“可用”替代本仓中的实际调用实现。

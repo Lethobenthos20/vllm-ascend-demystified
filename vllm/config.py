@@ -48,9 +48,22 @@ class VllmConfig:
     structured_output: bool = False
     weight_offload: bool = False
     dual_batch_overlap: bool = False
+    speculative_method: str = "mtp"  # mtp / dspark / dflash / ngram / suffix
+    adaptive_verification: bool = False
+    cache_backend: str = "none"  # none / cpu / ascendstore / mooncake
+    layerwise_offload: bool = False
+    ple_offload: bool = True
+    shared_ple: bool = False
+    shared_ple_backend: str = "a3"
+    load_format: str = "default"  # default / rfork
+    finegrained_embedding_tp: int = 1
+    finegrained_lmhead_tp: int = 1
+    batch_invariant: bool = False
 
     def validate(self):
         self.parallel.validate()
+        if self.cache_backend not in ("none", "cpu", "ascendstore", "mooncake"):
+            raise ValueError("unknown cache backend")
         # 来自 Ascend Qwen4ExpModel.__init__；不能把并行开关随意全开。
         if self.parallel.pcp > 1 and self.parallel.dcp != 1:
             raise ValueError("此源码快照的 Qwen4Exp PCP 要求 DCP=1")
@@ -60,3 +73,22 @@ class VllmConfig:
             raise ValueError("HiSparse 与 sparse KV offload 互斥")
         if self.task == "pool" and self.speculative_tokens:
             raise ValueError("池化分支没有自回归草稿验证")
+        if self.speculative_method not in ("mtp", "dspark", "dflash", "ngram", "suffix"):
+            raise ValueError("unknown speculative method")
+        if self.adaptive_verification and (self.parallel.pp > 1 or self.lora
+                                           or self.graph not in ("FULL", "FULL_DECODE_ONLY")):
+            raise ValueError("adaptive verification requires full decode graph without PP/LoRA")
+        if self.layerwise_offload and self.role != "prefill":
+            raise ValueError("本教学实现的 layerwise buffer reuse 只用于 Prefill")
+        for size in (self.finegrained_embedding_tp, self.finegrained_lmhead_tp):
+            if size < 1 or self.parallel.dp % size:
+                raise ValueError("fine-grained TP size must divide DP")
+            if size > 1 and (self.parallel.pp > 1 or self.parallel.pcp > 1 or self.experts == 0):
+                raise ValueError("教学 embedding/LMhead fine-grained TP requires MoE, PP=PCP=1")
+        if self.shared_ple and not self.ple_offload:
+            raise ValueError("shared PLE requires Host offload")
+        if self.shared_ple and (self.speculative_tokens or self.dual_batch_overlap):
+            raise ValueError("共享 PLE 指南不承诺 speculative/DBO 叠加")
+        if self.shared_ple and self.shared_ple_backend in ("a2", "a5"):
+            if self.parallel.pcp != 1 or self.parallel.dcp != 1:
+                raise ValueError("shared PLE HIXL requires PCP=DCP=1")
