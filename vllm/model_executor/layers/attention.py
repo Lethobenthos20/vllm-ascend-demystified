@@ -3,10 +3,16 @@ from vllm_ascend.attention.flash_attention import FlashAttentionBackend
 
 
 class Attention:
+    # 绑定注意力的符号后端、并行、量化和可选 Flash 后端。
     def __init__(self, backend, parallel, quant, flash=False):
+        # self.b：符号后端
+        # self.p：并行组
+        # self.q：量化器
         self.b, self.p, self.q = backend, parallel, quant
+        # self.flash：Flash 后端
         self.flash = FlashAttentionBackend(backend) if flash else None
 
+    # 写入 KV 后调用 Flash、DCP 或普通 paged attention 路径。
     def forward(self, q, k, v, meta):
         kv = self.q.cache_write(self.b.emit("pack_KV", k, v))
         written = self.b.emit("reshape_and_cache", kv, meta)

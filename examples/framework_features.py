@@ -21,6 +21,7 @@ SCENARIOS = ("mtp", "dspark", "dflash", "adaptive", "ngram", "suffix", "cpu-kv",
              "fine-tp-components", "rfork-shared")
 
 
+# 创建单个示意服务、运行请求并按需接入外部缓存或多模态输入。
 def run_engine(config, backend, prompt=None, external=None, embeddings=None):
     engine = EngineCore(config, backend)
     if external is not None:
@@ -36,6 +37,7 @@ def run_engine(config, backend, prompt=None, external=None, embeddings=None):
     return engine
 
 
+# 按场景展开框架级能力，区分模型主链与独立机制示例。
 def main(name="adaptive"):
     if name not in SCENARIOS:
         raise ValueError(SCENARIOS)

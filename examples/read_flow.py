@@ -10,6 +10,7 @@ from vllm_ascend.distributed.kv_transfer.kv_p2p.mooncake_hybrid_connector import
 from dataclasses import replace
 
 
+# 解析场景名并运行对应的核心推理链路与符号轨迹。
 def main(scenario="basic"):
     c, b = VllmConfig(), SymbolicBackend()
     if scenario == "spec":

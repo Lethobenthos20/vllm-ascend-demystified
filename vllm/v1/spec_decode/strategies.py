@@ -7,16 +7,24 @@ from vllm.v1.spec_decode.mtp import MTPSpeculator
 
 @dataclass
 class Proposal:
+    # self.ids：候选 token
     ids: list[int]
+    # self.confidence：接受置信度
     confidence: list[float]
 
 
 class Speculator:
+    # 建立投机策略入口、MTP 组件和历史响应语料。
     def __init__(self, config, backend):
+        # self.c：配置
+        # self.b：符号后端
         self.c, self.b = config, backend
+        # self.mtp：MTP 组件
         self.mtp = MTPSpeculator(config, backend)
+        # self.corpus：历史语料
         self.corpus = []
 
+    # 按选定方法生成草稿骨干或查找历史延续，并返回候选与置信度。
     def propose(self, target_streams, taps, last_token, history):
         k, method = self.c.speculative_tokens, self.c.speculative_method
         if method == "mtp":
@@ -52,6 +60,7 @@ class Speculator:
             return Proposal([], [])
         return Proposal([2] * k, [0.9 ** (i + 1) for i in range(k)])
 
+    # 将已完成请求加入有界历史语料供 suffix 草稿复用。
     def finish_request(self, tokens):
         self.corpus.append(list(tokens))
         self.corpus = self.corpus[-8:]  # 教学版有界 corpus，真实实现有索引/容量管理

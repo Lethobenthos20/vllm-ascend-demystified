@@ -6,15 +6,24 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class KVCacheSpec:
+    # self.kind：存储类型
     kind: str
+    # self.block_size：块 token 数
     block_size: int
+    # self.bytes_per_state：状态字节数
     bytes_per_state: int
+    # self.dtype：数据类型
     dtype: str
+    # self.components：存储分量
     components: tuple[str, ...]
+    # self.tokens_per_state：状态覆盖数
     tokens_per_state: int = 1  # 0 表示每个 checkpoint 一份状态，而非逐 token K/V
+    # self.alignment：字节对齐
     alignment: int = 256
+    # self.dcp_sharded：DCP 分片
     dcp_sharded: bool = False
 
+    # 按状态密度和字节对齐计算单层一页的演示大小。
     @property
     def page_size_bytes(self):
         states = ((self.block_size + self.tokens_per_state - 1) // self.tokens_per_state
@@ -25,24 +34,34 @@ class KVCacheSpec:
 
 @dataclass(frozen=True)
 class ManagerConfig:
+    # self.policy：分配策略
     policy: str  # append / recurrent_gdn / recurrent_ple
+    # self.prefix_cacheable：前缀可缓存
     prefix_cacheable: bool = True
 
 
 @dataclass(frozen=True)
 class KVCacheLayerConfig:
+    # self.spec：缓存规格
     spec: KVCacheSpec
+    # self.manager：分配策略
     manager: ManagerConfig
+    # self.backend：注意力后端
     backend: str
+    # self.num_heads_q：查询头数
     num_heads_q: int = 1
 
 
 @dataclass
 class KVCacheGroup:
+    # self.id：编号
     id: int
+    # self.manager：分配策略
     manager: ManagerConfig
+    # self.specs：各层规格
     specs: dict[str, KVCacheSpec]
 
+    # 汇总该缓存组各层一页占用的演示字节数。
     @property
     def page_size_bytes(self):
         return sum(spec.page_size_bytes for spec in self.specs.values())
@@ -50,11 +69,15 @@ class KVCacheGroup:
 
 @dataclass
 class KVCacheConfig:
+    # self.layers：各层缓存配置
     layers: dict[str, KVCacheLayerConfig]
+    # self.groups：缓存组
     groups: list[KVCacheGroup]
+    # self.layer_to_group：层组映射
     layer_to_group: dict[str, int]
 
 
+# 根据模型层声明生成缓存规格、策略分组和层到组映射。
 def build_cache_config(config):
     layers = {}
     b, h = config.block_size, config.hidden

@@ -3,10 +3,15 @@ from vllm_ascend.models.qwen4_exp.ple_embedding import PLETable
 
 
 class PLELayer:
+    # 绑定 PLE 表查询、并行通信和符号后端。
     def __init__(self, backend, parallel, config):
+        # self.b：符号后端
+        # self.p：并行组
         self.b, self.p = backend, parallel
+        # self.table：PLE 权重表
         self.table = PLETable(config, backend)
 
+    # 用 ngram 上文查表、更新短卷积并将 PLE 结果注入残差流。
     def forward(self, streams, token_ids, meta):
         context = self.b.emit("PLE.restore_ngram_context", meta, history="last n-1 token IDs")
         ids = self.b.emit("PLE.hash_ngram_per_head", token_ids, context, ngram=3)

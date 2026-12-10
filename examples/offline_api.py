@@ -3,6 +3,7 @@ from vllm.config import VllmConfig
 from vllm import LLM, SamplingParams
 
 
+# 演示公开 generate、engine 复用及 encode 入口。
 def main():
     with LLM() as llm:
         params = SamplingParams(max_tokens=3, top_k=2, top_p=0.9, prompt_logprobs=1)

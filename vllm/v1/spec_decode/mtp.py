@@ -2,9 +2,13 @@
 草稿只能在 target 验证后成为输出；target 还要计算 bonus 位置。
 """
 class MTPSpeculator:
+    # 保存 MTP 草稿长度配置与符号后端。
     def __init__(self, config, backend):
+        # self.c：配置
+        # self.b：符号后端
         self.c, self.b = config, backend
 
+    # 用 target 多路 hidden 和上一 token 展开 MTP 草稿计算。
     def propose(self, target_hidden, last_token):
         state = target_hidden
         for step in range(self.c.speculative_tokens):

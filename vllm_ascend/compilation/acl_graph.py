@@ -5,8 +5,11 @@ from vllm.v1.worker.gpu.cudagraph_utils import CudaGraphManager
 
 
 class ACLGraphManager(CudaGraphManager):
+    # self.runtime：图运行时
+    # self.b：符号后端（继承）
     runtime = "ACL"
 
+    # 选择 Ascend 编译后端并记录 Npugraph_ex 的 FX 优化。
     def compile(self, descriptor):
         fx = self.b.emit("Ascend.torch_compile_backend", mode=descriptor.cg_mode,
                          use_inductor=False, partition=descriptor.cg_mode == "PIECEWISE")

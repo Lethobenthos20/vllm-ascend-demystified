@@ -17,25 +17,45 @@ import random
 
 
 class GPUModelRunner:
+    # 组装 MRV2 模型执行、采样、输入状态和缓存分组。
     def __init__(self, config, backend, model, parallel, graphs, pcp, lifecycle):
+        # self.c：配置
+        # self.b：符号后端
+        # self.model：模型模块
+        # self.p：并行组
         self.c, self.b, self.model, self.p = config, backend, model, parallel
+        # self.graphs：图管理器
+        # self.pcp：PCP 管理器
+        # self.lifecycle：设备生命周期
         self.graphs, self.pcp, self.lifecycle = graphs, pcp, lifecycle
+        # self.state：模型状态
         self.state = ModelState(backend)
+        # self.speculator：草稿器
         self.speculator = Speculator(config, backend)
+        # self.pooler：池化器
         self.pooler = Pooler(backend, config.pool_method)
+        # self.execute_model_state：待输出状态
         self.execute_model_state = []
+        # self.next_drafts：下轮草稿
         self.next_drafts = {}
+        # self.rngs：请求随机器
         self.rngs = {}
+        # self.draft_confidence：草稿置信度
         self.draft_confidence = {}
+        # self.req_states：持久请求状态
         self.req_states = RequestStates(backend)
+        # self.cache_config：缓存布局
         self.cache_config = build_cache_config(config)
+        # self.attn_groups：注意力组
         self.attn_groups = init_attn_backend(self.cache_config)
+        # self.last_input_batch：最近输入批次
         self.last_input_batch = None
         self.b.emit("MRV2.bind_cache_groups_and_layer_views",
                     pages={g.id: g.page_size_bytes for g in self.cache_config.groups},
                     layer_to_group=self.cache_config.layer_to_group,
                     note="synthetic layout bytes, not measured HBM; buffers are symbolic")
 
+    # 建立 InputBatch 并记录向稳定输入 buffer 的复制。
     def prepare_inputs(self, schedule, descriptor):
         batch = InputBatch.prepare(schedule, descriptor)
         self.last_input_batch = batch
@@ -45,6 +65,7 @@ class GPUModelRunner:
                     logical_tokens=batch.num_tokens, physical_capacity=batch.num_tokens_after_padding)
         return batch
 
+    # 更新持久状态、选择图档位并执行整个逻辑批次。
     def execute_model(self, schedule, intermediates=None, embeddings=None):
         self.execute_model_state = []
         self.req_states.update(schedule)
@@ -60,6 +81,7 @@ class GPUModelRunner:
                     descriptor=desc)
         batch = self.prepare_inputs(schedule, desc)
 
+        # 按 Work 展开模型子图并保存采样所需的执行状态。
         def forward_batch():
             # 一次 graph dispatch 包住整个逻辑 batch；逐 Work 展开模型子图方便阅读。
             outputs = {}
@@ -89,6 +111,7 @@ class GPUModelRunner:
 
         return self.graphs.run(desc, forward_batch)
 
+    # 处理 logits、验证草稿、提交接受状态并准备下一轮候选。
     def sample_tokens(self, grammar=None):
         results = []
         for work, hidden, aux, taps in self.execute_model_state:
@@ -129,6 +152,7 @@ class GPUModelRunner:
         self.execute_model_state = []
         return results
 
+    # 完成最终 prompt 的池化输出并提交对应模型状态。
     def pool(self):
         results = []
         for work, hidden, aux, taps in self.execute_model_state:

@@ -6,6 +6,7 @@ import triton
 import triton.language as tl
 
 
+# 每个 program 归一化一个 token 的 hidden 向量并屏蔽 padding。
 @triton.jit
 def rms_kernel(X, W, Y, H: tl.constexpr, EPS: tl.constexpr,
                GEMMA: tl.constexpr, TILE: tl.constexpr):
@@ -21,6 +22,7 @@ def rms_kernel(X, W, Y, H: tl.constexpr, EPS: tl.constexpr,
     tl.store(Y + row * H + columns, y, mask=mask)
 
 
+# 根据 hidden 维度选择 tile 并启动示意 Triton RMSNorm 内核。
 def rms_norm(x, weight, out, eps=1e-6, gemma=True):
     tokens, hidden = x.shape
     # HBM -> 本地 tile -> Vector reduce/elementwise -> HBM；大 H 需重新设计 UB 分块。

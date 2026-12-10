@@ -6,16 +6,25 @@ from vllm.v1.request import Work, SchedulerOutput
 
 
 class Scheduler:
+    # 保存调度配置、缓存管理器和请求队列。
     def __init__(self, config, cache):
+        # self.c：配置
+        # self.cache：缓存管理器
         self.c, self.cache = config, cache
+        # self.requests：请求索引
         self.requests = {}
+        # self.running：运行队列
+        # self.waiting：等待队列
         self.running, self.waiting = [], []
+        # self.finished：完成请求
         self.finished = []
 
+    # 登记新请求并将其加入 waiting 队列。
     def add_request(self, req):
         self.requests[req.request_id] = req
         self.waiting.append(req)
 
+    # 释放请求页、重置计算状态并将请求重新排队。
     def preempt(self, req):
         self.cache.free(req)
         req.computed = req.reserved = 0
@@ -25,6 +34,7 @@ class Scheduler:
         self.running.remove(req)
         self.waiting.append(req)
 
+    # 按预算和缓存容量为可运行请求生成本轮 Work。
     def schedule(self):
         out, budget = SchedulerOutput(finished=self.finished), self.c.token_budget
         self.finished = []
@@ -69,6 +79,7 @@ class Scheduler:
             budget -= n
         return out
 
+    # 提交接受 token 与状态，发布缓存并结束已完成请求。
     def update_from_output(self, results):
         for result in results:
             w = result.work
@@ -92,6 +103,7 @@ class Scheduler:
                 self.running.remove(req)
                 self.cache.free(req)
 
+    # 使旧结果失效并终止、移除和释放指定请求。
     def abort(self, request_id):
         req = self.requests[request_id]
         req.epoch += 1

@@ -10,6 +10,7 @@ from vllm.v1.kv_cache_interface import build_cache_config
 from vllm.v1.worker.gpu.attn_utils import init_attn_backend
 
 
+# 打印图模式、捕获档位、padding 和缓存分组的具体例子。
 def main():
     b, c = SymbolicBackend(), VllmConfig(graph="FULL_AND_PIECEWISE")
     for mode in ("NONE", "PIECEWISE", "FULL", "FULL_DECODE_ONLY", "FULL_AND_PIECEWISE"):

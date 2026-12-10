@@ -1,4 +1,5 @@
 """混合 batch 的 QSA 路由；Union prefill 的并集只扩大候选，不取消因果 mask。"""
+# 为各 Work 计算连续 query 区间和 prefill 阶段标记。
 def build_request_plan(works):
     offset, plan = 0, []
     for work in works:
@@ -8,6 +9,7 @@ def build_request_plan(works):
     return plan
 
 
+# 根据 prefill 或 decode 选择相应稀疏注意力计算路径。
 def dispatch_qsa(backend, query, physical_rows, prefill):
     if prefill:
         union = backend.emit("QSA.Union_prefill_candidates", physical_rows,

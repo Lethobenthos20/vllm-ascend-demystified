@@ -4,6 +4,7 @@ target_probs[i] 是给定前 i 个草稿的 target 分布，多一个 bonus 分�
 import random
 
 
+# 按给定离散概率分布随机抽取一个 token。
 def draw(probs, rng):
     u, total = rng.random(), 0.0
     for token, probability in enumerate(probs):
@@ -13,6 +14,7 @@ def draw(probs, rng):
     return len(probs) - 1
 
 
+# 逐位置验证草稿，拒绝时采 correction，全接受时采 bonus。
 def rejection_sample(draft, draft_probs, target_probs, greedy=False, rng=None):
     rng = rng or random.Random()
     accepted = []

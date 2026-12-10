@@ -2,9 +2,13 @@
 这里记录切分/恢复节点；未模拟所有 rank 的张量，不能用于验证并行正确性。
 """
 class PCPManager:
+    # 保存上下文切分配置和符号后端。
     def __init__(self, config, backend):
+        # self.c：配置
+        # self.b：符号后端
         self.c, self.b = config, backend
 
+    # 按阶段切分或复制 token 并建立本地 PCP 元数据。
     def partition(self, ids, meta, prefill):
         if self.c.parallel.pcp == 1:
             return ids, meta
@@ -17,6 +21,7 @@ class PCPManager:
                            gdn="head sharding must agree with TP*PCP")
         return local, meta
 
+    # 将 PCP 本地 hidden 恢复到全局采样顺序。
     def restore(self, hidden):
         if self.c.parallel.pcp == 1:
             return hidden

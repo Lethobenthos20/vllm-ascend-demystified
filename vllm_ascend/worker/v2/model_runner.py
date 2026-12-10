@@ -11,9 +11,12 @@ from vllm_ascend.distributed.kv_transfer.sparse_kv_offload.sparse_kv_offload_man
 
 
 class NPUModelRunner(GPUModelRunner):
+    # self.b：符号后端（继承）
+    # 选择 Ascend 算子和缓存后端，再初始化通用 MRV2 主链。
     def __init__(self, config, backend, lifecycle, rank=0):
         parallel = ParallelState(config, backend, rank)
         quant = Quantization(config, backend)
+        # self.eplb：专家均衡器
         self.eplb = EPLBState(config, backend)
         hot = HiSparseCache(backend) if config.hisparse else None
         if config.sparse_kv_offload:
@@ -24,6 +27,7 @@ class NPUModelRunner(GPUModelRunner):
         super().__init__(config, backend, model, parallel,
                          ACLGraphManager(config, backend), PCPManager(config, backend), lifecycle)
 
+    # 在通用输入批次上补充 Ascend query、长度与 slot padding。
     def prepare_inputs(self, schedule, descriptor):
         batch = super().prepare_inputs(schedule, descriptor)
         device_starts, device_kv_lens = list(batch.query_start_loc), list(batch.seq_lens)
@@ -42,6 +46,7 @@ class NPUModelRunner(GPUModelRunner):
                     protect="zero-length dummy requests, PAD_SLOT=-1, restore valid sampling rows")
         return batch
 
+    # 在通用 MRV2 执行前后插入 Ascend 传输与完成事件钩子。
     def execute_model(self, schedule, intermediates=None, embeddings=None):
         self.b.emit("Ascend.before_execute", actions="retire D2H, finish preemption stores before block reuse")
         output = super().execute_model(schedule, intermediates, embeddings)

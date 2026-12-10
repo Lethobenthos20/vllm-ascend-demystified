@@ -2,13 +2,18 @@
 共享模式把不可变 BF16 表交给独立 owner，只取本步选中行。
 """
 class PLETable:
+    # 建立 PLE 表访问方式并在共享模式连接表 owner。
     def __init__(self, config, backend):
+        # self.c：配置
+        # self.b：符号后端
+        # self.generation：表代次
         self.c, self.b, self.generation = config, backend, 1
         if config.shared_ple:
             self.b.emit("SharedPLE.attach_owner_once", checkpoint=config.model,
                         generation=self.generation, weights="one immutable BF16 PLE layer",
                         transport="MemFabric BM" if config.shared_ple_backend == "a3" else "HIXL")
 
+    # 按配置从共享 owner、私有 Host 或 NPU 表获取选中行。
     def lookup(self, ids):
         if self.c.shared_ple:
             lease = self.b.emit("SharedPLE.acquire_reader_lease", generation=self.generation)

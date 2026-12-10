@@ -10,21 +10,30 @@ from vllm_ascend.distributed.kv_transfer.kv_pool.store import (
 
 
 class KVCacheManager:
+    # 初始化缓存规格、页池、请求页表和可选外部存储。
     def __init__(self, config, backend=None):
+        # self.c：配置
         self.c = config
+        # self.spec_config：缓存规格
         self.spec_config = build_cache_config(config)
         # 此页池 ID 代表各 group 的一束页。真实 coordinator 可按 group 独立分配/复用。
+        # self.pool：页池
         self.pool = BlockPool(config.num_blocks)
+        # self.tables：请求页表
         self.tables = {}
+        # self.hybrid_snapshots：混合状态快照
         self.hybrid_snapshots = {}  # key -> GDN(conv, SSM) + PLE conv + indexer partial state
         stores = {"cpu": CPUOffloadingConnector, "ascendstore": AscendStoreConnector,
                   "mooncake": MooncakeStoreConnector}
+        # self.external：外部存储
         self.external = stores[config.cache_backend](backend) if config.cache_backend in stores else None
 
+    # 构造包含 adapter、多模态身份和完整前缀的缓存键。
     def key(self, req, end):
         # 完整前缀元组代替链式哈希；adapter、多模态身份都参与，避免错误复用。
         return (req.adapter, req.mm_hash, tuple(req.tokens[:end]))
 
+    # 查找并恢复可共同复用的完整前缀块，返回命中 token 数。
     def get_computed_blocks(self, req):
         if req.request_id in self.tables:
             return len(self.tables[req.request_id]) * self.c.block_size
@@ -52,6 +61,7 @@ class KVCacheManager:
         self.tables[req.request_id] = ids
         return len(ids) * self.c.block_size
 
+    # 为请求计算到指定位置预留所需物理页。
     def allocate_slots(self, req, end):
         ids = self.tables.setdefault(req.request_id, [])
         needed = (end + self.c.block_size - 1) // self.c.block_size - len(ids)
@@ -61,6 +71,7 @@ class KVCacheManager:
         ids.extend(new)
         return tuple(ids)
 
+    # 发布已验证的完整缓存块与状态快照并按需存入外部池。
     def cache_blocks(self, req):
         if not self.c.prefix_cache:
             return
@@ -75,6 +86,7 @@ class KVCacheManager:
                 self.external.save(self.external.identity(self.c, key), self, ids[idx],
                                    self.hybrid_snapshots[key])
 
+    # 释放接受位置之后不再需要的完整预留页。
     def trim(self, req):
         ids = self.tables[req.request_id]
         keep = (req.computed + self.c.block_size - 1) // self.c.block_size
@@ -82,5 +94,6 @@ class KVCacheManager:
         del ids[keep:]
         # 真实 runner 还需恢复 GDN/PLE 接受位置的状态，见 ModelState.commit。
 
+    # 释放该请求持有的全部页引用并删除请求页表。
     def free(self, req):
         self.pool.free(self.tables.pop(req.request_id, []))

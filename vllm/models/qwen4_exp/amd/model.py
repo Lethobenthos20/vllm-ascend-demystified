@@ -13,16 +13,28 @@ from vllm_ascend.distributed.finegrained_tp import FineGrainedTP
 
 
 class Qwen4ExpDecoderLayer:
+    # 按层类型构造注意力、HC、MoE 和可选 PLE。
     def __init__(self, config, backend, parallel, quant, eplb, hot, index):
+        # self.c：配置
+        # self.b：符号后端
+        # self.p：并行组
+        # self.i：层编号
         self.c, self.b, self.p, self.i = config, backend, parallel, index
+        # self.kind：层类型
         self.kind = config.layers[index]
+        # self.attn_hc：注意力残差
         self.attn_hc = HyperConnection(backend)
+        # self.mlp_hc：MLP 残差
         self.mlp_hc = HyperConnection(backend)
+        # self.attn：注意力层
         self.attn = (GatedDeltaNet(backend, parallel, quant) if self.kind == "linear_attention"
                      else QSAAttention(config, backend, parallel, quant, hot))
+        # self.moe：专家层
         self.moe = FusedMoE(config, backend, parallel, quant, eplb)
+        # self.ple：PLE 层
         self.ple = PLELayer(backend, parallel, config) if index == 1 else None
 
+    # 按 PLE、HC、注意力和 MoE 顺序执行一个 decoder 层。
     def forward(self, streams, ids, positions, meta, prefill):
         if self.ple:
             streams = self.ple.forward(streams, ids, meta)
@@ -40,14 +52,23 @@ class Qwen4ExpDecoderLayer:
 
 
 class Qwen4ExpForConditionalGeneration:
+    # 构造本 PP 段的模型层及缓存卸载、细粒度 TP 接口。
     def __init__(self, config, backend, parallel, quant, eplb, hot):
+        # self.c：配置
+        # self.b：符号后端
+        # self.p：并行组
         self.c, self.b, self.p = config, backend, parallel
+        # self.layers：模型层
         self.layers = {i: Qwen4ExpDecoderLayer(config, backend, parallel, quant, eplb, hot, i)
                        for i in parallel.layer_range(len(config.layers))}
+        # self.layerwise：逐层卸载器
         self.layerwise = LayerwiseOffloader(backend) if config.layerwise_offload else None
+        # self.aux_taps：辅助特征
         self.aux_taps = []
+        # self.fine_tp：细粒度 TP
         self.fine_tp = FineGrainedTP(config, backend)
 
+    # 执行本 PP 段的模型层并返回中间状态或最终双路 hidden。
     def forward(self, ids, positions, meta, prefill, embeddings=None, intermediate=None):
         if self.p.coord[1] == 0:
             x = embeddings if embeddings is not None else self.fine_tp.embedding(ids)
@@ -74,6 +95,7 @@ class Qwen4ExpForConditionalGeneration:
         # MTP 消费 pre-final-mixer 多路状态，不能把 LM head 单路 hidden 代替它。
         return self.p.gather_sequence(final), self.p.gather_sequence(streams)
 
+    # 计算词表分片 logits 并按需完成 TP 汇集。
     def compute_logits(self, hidden):
         local = self.fine_tp.logits(hidden)
         return self.p.collective("all_gather_vocab", local) if self.p.c.tp > 1 else local

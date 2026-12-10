@@ -4,6 +4,7 @@
 import math
 
 
+# 用分 tile 在线 softmax 计算单个 query 的注意力结果。
 def flash_attention_row(query, keys, values, tile=2):
     maximum, denominator = -math.inf, 0.0
     numerator = [0.0] * len(values[0])
@@ -21,11 +22,14 @@ def flash_attention_row(query, keys, values, tile=2):
 
 
 class FlashAttentionBackend:
+    # 检查图模式限制并绑定 Flash Attention 符号后端。
     def __init__(self, backend, graph="PIECEWISE"):
         if graph not in ("NONE", "PIECEWISE"):
             raise ValueError("此 Ascend FA3 快照不支持 full ACL graph capture")
+        # self.b：符号后端
         self.b = backend
 
+    # 记录带分页 KV 和有效长度的 Ascend FA3 调用。
     def forward(self, q, kv, metadata):
         return self.b.emit("FA3.flash_attn_with_kvcache", q, kv, metadata,
                            algorithm="tiled online softmax; causal/GQA/paged KV",

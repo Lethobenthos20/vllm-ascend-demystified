@@ -2,9 +2,16 @@
 shared expert 不参与 TopK，结果单独加回。权重仍由同一个 Quantization 选择。
 """
 class FusedMoE:
+    # 绑定 MoE 的配置、并行、量化和 EPLB 状态。
     def __init__(self, config, backend, parallel, quant, eplb):
+        # self.c：配置
+        # self.b：符号后端
+        # self.p：并行组
+        # self.q：量化器
+        # self.lb：负载均衡
         self.c, self.b, self.p, self.q, self.lb = config, backend, parallel, quant, eplb
 
+    # 执行路由、TopK、专家派发、分组 MLP、合并及共享专家加回。
     def forward(self, x, layer):
         logits = self.b.emit("router.fp32_linear", x, layer=layer, experts=self.c.experts)
         probs = self.b.emit("softmax", logits)

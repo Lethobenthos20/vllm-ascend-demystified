@@ -2,9 +2,13 @@
 本模型接入 embedding/LM head；o_proj/MLP 特定 decode 条件见同目录 Markdown。
 """
 class FineGrainedTP:
+    # 保存子模块 TP 配置和符号通信后端。
     def __init__(self, config, backend):
+        # self.c：配置
+        # self.b：符号后端
         self.c, self.b = config, backend
 
+    # 按 embedding 子组交换 token、查询词表分片并返回请求 owner。
     def embedding(self, ids):
         size = self.c.finegrained_embedding_tp
         if size == 1:
@@ -22,6 +26,7 @@ class FineGrainedTP:
         return (self.b.emit("HCCL.embedding_standard_TP_all_reduce", owned)
                 if self.c.parallel.tp > 1 else owned)
 
+    # 按 LM head 子组计算词表分片并交换 logits 给请求 owner。
     def logits(self, hidden):
         size = self.c.finegrained_lmhead_tp
         if size == 1:
@@ -33,6 +38,7 @@ class FineGrainedTP:
         owners = self.b.emit("FineTP.lmhead_all_to_all_to_request_owners", local)
         return self.b.emit("FineTP.trim_padding_logits", owners)
 
+    # 校验 decode 条件后展开子模块的 gather、GEMM 和规约。
     def decode_component(self, x, module, size, token_counts, is_prefill=False):
         # 泛化机制示例：上游 o_proj/MLP 路径只适用符合条件的 PD decode 部署。
         if (self.c.role != "decode" or self.c.parallel.tp != 1 or self.c.parallel.pp != 1

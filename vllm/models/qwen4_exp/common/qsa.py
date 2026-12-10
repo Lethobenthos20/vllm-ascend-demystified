@@ -5,9 +5,16 @@ from vllm_ascend.models.qwen4_exp.attention_dispatch import dispatch_qsa
 
 
 class QSAAttention:
+    # 绑定 QSA 投影、并行、量化和可选热缓存。
     def __init__(self, config, backend, parallel, quant, hisparse=None):
+        # self.c：配置
+        # self.b：符号后端
+        # self.p：并行组
+        # self.q：量化器
+        # self.hot：热缓存后端
         self.c, self.b, self.p, self.q, self.hot = config, backend, parallel, quant, hisparse
 
+    # 串联 QSA 投影、KV 写入、压缩索引选择与稀疏注意力。
     def forward(self, x, positions, meta, is_prefill, layer):
         proj = self.p.column_linear(x, f"layers.{layer}.qkv_gate", self.q)
         q = self.b.emit("QK_norm_partial_MRoPE.query", proj, positions)
@@ -16,6 +23,7 @@ class QSAAttention:
         raw_kv = self.q.cache_write(self.b.emit("pack_KV", k, v))
         written = (self.hot.write(raw_kv, meta) if self.hot else
                    self.b.emit("QSA.store_raw_KV", raw_kv, meta))
+        # self.last_kv_write：KV 写入依赖
         self.last_kv_write = written  # layerwise 存储消费真实写入依赖，而非 hidden states
         index_k = self.b.emit("QSA.indexer_key_projection", x)
         groups = self.b.emit("QSA.compress_complete_groups", index_k, meta,

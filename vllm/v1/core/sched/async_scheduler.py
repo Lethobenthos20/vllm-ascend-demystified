@@ -5,11 +5,15 @@ from vllm.v1.core.sched.scheduler import Scheduler
 
 
 class AsyncScheduler(Scheduler):
+    # 在基础调度器上增加异步输出占位计数。
     def __init__(self, config, cache):
         super().__init__(config, cache)
+        # self.placeholders：输出占位数
         self.placeholders = {}
+        # self.dispatched_outputs：在途输出计数
         self.dispatched_outputs = {}
 
+    # 执行基础调度并登记本轮预计输出的占位数。
     def schedule(self):
         output = super().schedule()
         for work in output.work:
@@ -20,6 +24,7 @@ class AsyncScheduler(Scheduler):
             self.dispatched_outputs[(work.request_id, work.epoch, work.start)] = count
         return output
 
+    # 对账已完成批次的占位数，再提交请求结果。
     def update_from_output(self, results):
         for result in results:
             w = result.work

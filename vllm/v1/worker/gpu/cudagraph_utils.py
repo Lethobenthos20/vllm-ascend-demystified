@@ -6,15 +6,23 @@ from dataclasses import dataclass, replace
 
 @dataclass(frozen=True)
 class BatchExecutionDescriptor:
+    # self.cg_mode：运行图模式
     cg_mode: str
+    # self.num_tokens：捕获 token 容量
     num_tokens: int  # 捕获/执行容量，不是真实业务 token 数
+    # self.num_reqs：捕获请求容量
     num_reqs: int | None = None
+    # self.uniform_token_count：统一查询长
     uniform_token_count: int | None = None
+    # self.max_query_len：查询长上界
     max_query_len: int | None = None
+    # self.num_active_loras：LoRA 档位
     num_active_loras: int = 0
+    # self.num_ubatches：微批数量
     num_ubatches: int = 1
 
 
+# 为共享 collective 的 DP ranks 协商共同安全的图模式和容量。
 def align_dp_descriptors(descriptors):
     """共享 EP 等 collective 的 DP rank 必须协商 mode/容量，包括零请求 rank。
     简化为所有 rank 使用共同安全 descriptor；真实 MRV2 还同步 active masks。
@@ -37,11 +45,17 @@ def align_dp_descriptors(descriptors):
 
 
 class CudaGraphManager:
+    # self.runtime：图运行时
     runtime = "CUDA"
 
+    # 保存图配置、符号后端和捕获描述符缓存。
     def __init__(self, config, backend):
+        # self.c：配置
+        # self.b：符号后端
+        # self.entries：图条目缓存
         self.c, self.b, self.entries = config, backend, {}
 
+    # 按批次形状、配置和后端能力选取具体图模式及捕获档位。
     def dispatch(self, tokens, prefill, num_reqs=1, query_lens=None):
         query_lens = query_lens or ([tokens // num_reqs] * num_reqs if num_reqs else [])
         uniform = query_lens[0] if query_lens and len(set(query_lens)) == 1 else None
@@ -72,10 +86,12 @@ class CudaGraphManager:
             max(query_lens, default=0) if mode == "FULL" else None,
             int(self.c.lora), 2 if self.c.dual_batch_overlap else 1)
 
+    # 记录 CUDA 路径的模型编译和分段边界。
     def compile(self, descriptor):
         return self.b.emit("CUDA.torch_compile_and_partition", mode=descriptor.cg_mode,
                            boundary="attention eager break for PIECEWISE; whole supported model for FULL")
 
+    # 复用或创建图条目，更新输入后回放并展开教学 forward。
     def run(self, descriptor, forward):
         if descriptor.cg_mode == "NONE":
             return forward()

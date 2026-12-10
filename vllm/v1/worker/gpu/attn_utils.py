@@ -6,12 +6,17 @@ from dataclasses import dataclass
 
 @dataclass
 class AttentionGroup:
+    # self.kv_group_id：缓存组编号
     kv_group_id: int
+    # self.backend：注意力后端
     backend: str
+    # self.layer_names：组内层名
     layer_names: list[str]
+    # self.spec：缓存规格
     spec: object
 
 
+# 在缓存组内按 backend、spec 和 Q-head 数划分元数据构建组。
 def init_attn_backend(cache_config):
     groups = {}
     for name, layer in cache_config.layers.items():
@@ -22,6 +27,7 @@ def init_attn_backend(cache_config):
     return list(groups.values())
 
 
+# 将请求页表和持久状态槽转换为各 AttentionGroup 的元数据。
 def prepare_attn(backend, work, cache_config, attn_groups, state_slot):
     by_layer = {}
     for group in attn_groups:

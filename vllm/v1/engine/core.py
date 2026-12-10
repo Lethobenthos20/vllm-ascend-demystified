@@ -15,21 +15,31 @@ from vllm_ascend.batch_invariant import BatchInvariantPolicy
 
 
 class EngineCore:
+    # 组装平台、调度器、缓存、执行器及异步传输状态。
     def __init__(self, config, backend):
         backend.invariant_policy = None
         if config.batch_invariant:
             backend.invariant_policy = BatchInvariantPolicy()
             backend.emit("BatchInvariant.configure_deterministic_HCCL_and_operator_dispatch")
         resolve_current_platform(config, backend)
+        # self.c：配置
+        # self.b：符号后端
         self.c, self.b = config, backend
+        # self.cache：缓存管理器
         self.cache = KVCacheManager(config, backend)
         scheduler_cls = AsyncScheduler if config.async_scheduling else Scheduler
+        # self.scheduler：调度器
         self.scheduler = scheduler_cls(config, self.cache)
+        # self.executor：执行器
         self.executor = MultiprocExecutor(config, backend)
+        # self.inflight：在途批次
         self.inflight = deque()
+        # self.connector：传输连接器
         self.connector = HybridConnector(backend)
+        # self.transfer_tickets：传输票据
         self.transfer_tickets = {}
 
+    # 等待执行结果，提交调度状态并准备后续投机和负载均衡。
     def commit(self, future):
         result = future.result()
         if self.c.role == "prefill":
@@ -67,6 +77,7 @@ class EngineCore:
                     {i: float((i + 1) ** 2) for i in range(self.c.experts)}, p.dp * p.pcp * p.tp)
         return result
 
+    # 完成一次同步调度、执行和结果提交。
     def step(self):
         schedule = self.scheduler.schedule()
         if not schedule.work:
@@ -74,6 +85,7 @@ class EngineCore:
         grammar = self.b.emit("grammar.build_bitmask") if self.c.structured_output else None
         return self.commit(self.executor.execute_model(schedule, grammar))
 
+    # 填充异步批次队列并按序提交最早完成的批次。
     def step_with_batch_queue(self):
         # 优先填队列，再回收最老批次；页仍由 reserved 持有，不能提前 free。
         scheduled_new = False
@@ -88,11 +100,13 @@ class EngineCore:
                 return self.commit(self.inflight.popleft())
         return []
 
+    # 先排空在途批次，再安全终止指定请求。
     def abort(self, request_id):
         while self.inflight:
             self.commit(self.inflight.popleft())
         self.scheduler.abort(request_id)
 
+    # 持续驱动调度循环直至全部完成或达到步数上限。
     def run(self, max_steps=128, shutdown_on_exit=True):
         try:
             for _ in range(max_steps):

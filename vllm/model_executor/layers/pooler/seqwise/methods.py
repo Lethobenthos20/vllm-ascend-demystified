@@ -2,9 +2,13 @@
 LAST 可在最终 chunk 取尾 token；MEAN 必须累计所有有效 token，或禁止分块。
 """
 class Pooler:
+    # 保存符号后端和序列池化方式。
     def __init__(self, backend, method):
+        # self.b：符号后端
+        # self.method：池化方式
         self.b, self.method = backend, method
 
+    # 按 LAST、MEAN 或 CLS 汇聚有效 hidden 并记录输出后处理。
     def forward(self, hidden, work):
         if self.method == "LAST":
             value = self.b.emit("Pool.LAST_valid_token", hidden, index=len(work.token_ids) - 1)

@@ -5,6 +5,7 @@
 from itertools import product
 
 
+# 按生存概率和教学成本曲线分配各请求的验证前缀长度。
 def allocate_verification(confidences, cost_by_tokens):
     requests = list(confidences)
     survival = {}

@@ -2,9 +2,13 @@
 planner/TransferEngine 用符号节点代替；阶段、兼容键、lease 与失败清理显式保留。
 """
 class RForkModelLoader:
+    # 保存暖启动加载配置和符号后端。
     def __init__(self, config, backend):
+        # self.c：配置
+        # self.b：符号后端
         self.c, self.b = config, backend
 
+    # 选择共享权重、兼容 seed 传输或清理后的默认加载回退。
     def load(self, seed_available=True, cleanup_succeeds=True, shared_target=False):
         if self.c.eplb:
             return self.b.emit("RFork.bypass_mutable_weights_use_default_loader")

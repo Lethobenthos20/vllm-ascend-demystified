@@ -4,6 +4,7 @@
 import math
 
 
+# 依次应用重复惩罚、温度、top-k 和 top-p 并归一化概率。
 def sampling_distribution(logits, params, history=()):
     scores = list(logits)
     for token in set(history):
