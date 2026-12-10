@@ -72,6 +72,15 @@ MLA 的页大小应按 `kv_lora_rank + qk_rope_head_dim` 等实际布局计算�
 
 MLA 的 block 对齐粒度来自具体 backend kernel 的 tile/page 布局，不是 MLA 数学定义强制为某个数。当前上游 `HybridAttentionMambaModelConfig` 对普通 Attention 使用 16-token 对齐，对 MLA 使用更大的粒度：CUTLASS MLA 为 128，其他 MLA backend 为 64。换一种 kernel 实现，这些数字也可能变化。
 
+[cache_block_size.py](cache_block_size.py) 保留了这段选择逻辑的教学骨干：
+
+```python
+if layout.use_mla:
+    kernel_alignment = 128 if layout.backend == "CUTLASS_MLA" else 64
+else:
+    kernel_alignment = 16
+```
+
 在 Attention + Mamba/GDN hybrid 模型中，vLLM 先计算一个 Attention token 的 cache 字节数，再选择能够容纳一个 recurrent state page、同时满足 backend 对齐的最小 block：
 
 ```text
@@ -80,6 +89,23 @@ attn_block_size = ceil(required_tokens / kernel_alignment) × kernel_alignment
 ```
 
 `mamba_cache_mode="all"` 还要求同时对齐 Mamba kernel 的 `chunk_size`，实际使用 `lcm(mamba_chunk_size, kernel_alignment)` 作为取整粒度；`align` 路径只取满足 Attention backend 对齐和 page 容量的最小合法值，随后令 `mamba_block_size = attention_block_size`。因此较大的 MLA 对齐粒度可能让最终 block size 更大、prefix cache 命中粒度更粗，但能满足对应 kernel 的访存和分块约束。
+
+对应的两条骨干分支是：
+
+```python
+if mamba_cache_mode == "all":
+    granularity = lcm(mamba_chunk_size, kernel_alignment)
+    attn_block_size = granularity * cdiv(required_tokens, granularity)
+else:
+    attn_block_size = kernel_alignment * cdiv(
+        mamba_state_page_bytes,
+        kernel_alignment * attention_bytes_per_token,
+    )
+
+assert attn_block_size * attention_bytes_per_token >= mamba_state_page_bytes
+```
+
+运行 `python -m examples.framework_features attention-variants` 可以同时看到普通 Attention、64 对齐 MLA、128 对齐 CUTLASS MLA 在 `all` 和 `align` 下的规划结果。
 
 ## SSM、Mamba、GDN：固定形状 state，不是逐 token KV
 

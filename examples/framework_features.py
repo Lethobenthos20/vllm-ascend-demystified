@@ -10,6 +10,10 @@ from vllm.multimodal.processing import MultiModalProcessor
 from vllm_ascend.distributed.ec_transfer.ec_connector.cpu.connector import ECCPUConnector
 from vllm_ascend.distributed.kvpp import KVPPManager
 from vllm_ascend.attention.flash_attention import FlashAttentionBackend, flash_attention_row
+from vllm_ascend.attention.cache_block_size import (
+    AttentionKernelLayout,
+    plan_hybrid_block_size,
+)
 from vllm_ascend.attention.head_sharing import (
     HeadLayout,
     HeadSharingAttention,
@@ -68,6 +72,30 @@ def main(name="adaptive"):
             HeadSharingAttention(b, layout).forward(hidden, metadata)
         mla = MultiLatentAttention(b)
         mla.forward(hidden, positions, metadata, is_prefill=False)
+        for layout in (
+            AttentionKernelLayout(),
+            AttentionKernelLayout(use_mla=True, backend="ASCEND_MLA"),
+            AttentionKernelLayout(use_mla=True, backend="CUTLASS_MLA"),
+        ):
+            for mode in ("all", "align"):
+                plan = plan_hybrid_block_size(
+                    layout=layout,
+                    mamba_cache_mode=mode,
+                    attention_bytes_per_token=2 * 1024,
+                    mamba_state_page_bytes=788 * 1024,
+                    mamba_chunk_size=256,
+                )
+                b.emit(
+                    "HybridCache.plan_block_size",
+                    attention_kind="MLA" if layout.use_mla else "ordinary",
+                    backend=layout.backend,
+                    mode=mode,
+                    kernel_alignment=plan.kernel_alignment,
+                    rounding_granularity=plan.rounding_granularity,
+                    attention_block_size=plan.attention_block_size,
+                    mamba_block_size=plan.mamba_block_size,
+                    mamba_padding_bytes=plan.mamba_padding_bytes,
+                )
         for spec in (ssm_spec(), mamba_spec(), gdn_spec()):
             RecurrentStateLayer(b, spec).forward(
                 hidden, metadata, is_prefill=True, speculative_tokens=3)
