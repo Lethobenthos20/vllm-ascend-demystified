@@ -72,7 +72,7 @@ MLA 的页大小应按 `kv_lora_rank + qk_rope_head_dim` 等实际布局计算�
 
 MLA 的 block 对齐粒度来自具体 backend kernel 的 tile/page 布局，不是 MLA 数学定义强制为某个数。当前上游 `HybridAttentionMambaModelConfig` 对普通 Attention 使用 16-token 对齐，对 MLA 使用更大的粒度：CUTLASS MLA 为 128，其他 MLA backend 为 64。换一种 kernel 实现，这些数字也可能变化。
 
-[cache_block_size.py](cache_block_size.py) 保留了这段选择逻辑的教学骨干：
+[vLLM 模型配置骨干](../../vllm/model_executor/models/config.py) 保留了这段选择逻辑；[Ascend 入口](cache_block_size.py) 只复用通用结果，不复制规划算法：
 
 ```python
 if layout.use_mla:

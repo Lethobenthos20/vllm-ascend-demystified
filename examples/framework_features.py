@@ -10,7 +10,7 @@ from vllm.multimodal.processing import MultiModalProcessor
 from vllm_ascend.distributed.ec_transfer.ec_connector.cpu.connector import ECCPUConnector
 from vllm_ascend.distributed.kvpp import KVPPManager
 from vllm_ascend.attention.flash_attention import FlashAttentionBackend, flash_attention_row
-from vllm_ascend.attention.cache_block_size import (
+from vllm.model_executor.models.config import (
     AttentionKernelLayout,
     plan_hybrid_block_size,
 )

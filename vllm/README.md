@@ -12,6 +12,7 @@ vLLM 的目录主要按职责分层，而不是按特性命名。一项特性通
 | MRV2 | [GPUModelRunner](v1/worker/gpu/model_runner.py)、[InputBatch](v1/worker/gpu/input_batch.py) | `vllm_ascend/worker/v2/model_runner.py` 继承与 padding 钩子 |
 | Graph / 档位 | [CudaGraphManager](v1/worker/gpu/cudagraph_utils.py) | `ACLGraphManager` 复用策略，替换 compiler/runtime |
 | CacheSpec / Group | [kv_cache_interface.py](v1/kv_cache_interface.py)、[attn_utils.py](v1/worker/gpu/attn_utils.py) | attention backend 的布局、kernel block 和参数更新 |
+| Hybrid block size | [模型配置校正](model_executor/models/config.py)：Attention/MLA 对齐、Mamba page 容量、`all`/`align` 规划 | Ascend backend 消费结果并选择设备 kernel；不重复决定通用 block size |
 | Attention 结构与状态 | 通用层接口、KVCacheSpec、Mamba/MLA backend 由上游分层承载 | [教学导航](../vllm_ascend/attention/README.md)：MHA/GQA/MQA、MLA、SSM/Mamba/GDN、滑窗/稀疏/Cross 与 Flash/Paged |
 | TP/PP/DP/EP/SP/PCP/DCP | [parallel_state](distributed/parallel_state.py)、executor 与模型边界 | HCCL、Ascend PCP metadata、细粒度子组 |
 | Speculative decoding | [spec_decode](v1/spec_decode/README.md)、sampler 与 scheduler | NPU draft metadata、graph、设备算子和匹配的 draft checkpoint |
