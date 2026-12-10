@@ -15,17 +15,18 @@ Status: current — 教学代码，参考快照固定于 2026-12-10。
 
 这是**符号教学实现**：Python 控制流与请求/页池状态能够运行；张量操作记录为有依赖的节点，不产生模型数值，也不连接真实通信、NPU、Mooncake 或 ACL Graph。输出 token `2` 来自显式固定的小词表示例，绝不是模型预测。文件里的 `emit(...)` 是数值/设备边界；调度、分配、映射、接受/拒绝和分支写在边界之外。
 
-## 先读这三个地方
+## 先读这四个地方
 
 1. [examples/read_flow.py](examples/read_flow.py)：创建配置、模型执行器、请求，跑完循环。
 2. [vllm/v1/engine/core.py](vllm/v1/engine/core.py)：`schedule → execute_model → sample/pool → update_from_output`。
 3. [vllm/models/qwen4_exp/amd/model.py](vllm/models/qwen4_exp/amd/model.py)：`PLE → HC → GDN/QSA → HC → MoE → final mixer`。
+4. [vllm_ascend/attention/README.md](vllm_ascend/attention/README.md)：区分 MHA/GQA/MQA、MLA、SSM/Mamba/GDN、稀疏/滑窗，以及 Flash/Paged 执行机制。
 
 源码阅读路线和状态变化见 [核心链路](#appendix-core-flow)。截图各课程与新增特性逐项见 [特性覆盖表](#appendix-features)。全部源码依据见 [固定提交对照表](#appendix-sources)。
 
 公开 API 入口见 [examples/offline_api.py](examples/offline_api.py)：`from vllm import LLM, SamplingParams`，从 `generate/encode` 进入同一个 EngineCore。官方文档导航和本仓代码的对应见 [官方文档对照](#official-docs)。
 
-看不到某个特性时，先读 [vLLM 特性导航](vllm/README.md)：上游按职责分层，特性会横跨多个目录；本仓也合并了一部分公共层，不能把教学文件省略理解为上游不支持。新增 [MRV2、档位、padding、CacheSpec/Group](vllm/v1/worker/gpu/README.md) 和 [CUDA/Ascend 图路径对照](vllm_ascend/compilation/README.md)。
+看不到某个特性时，先读 [vLLM 特性导航](vllm/README.md)：上游按职责分层，特性会横跨多个目录；本仓也合并了一部分公共层，不能把教学文件省略理解为上游不支持。专题入口包括 [Attention 结构与递归状态](vllm_ascend/attention/README.md)、[MRV2、档位、padding、CacheSpec/Group](vllm/v1/worker/gpu/README.md) 和 [CUDA/Ascend 图路径对照](vllm_ascend/compilation/README.md)。
 
 ## 模型名称为何叫 Qwen4Exp
 
@@ -79,6 +80,8 @@ python -m examples.read_flow pool-mean
 python -m examples.read_flow lifecycle
 python -m examples.offline_api
 python -m examples.mrv2_layout
+python -m examples.framework_features attention-variants
+python -m examples.framework_features flash
 ```
 
 每行 `%id = operation(%dependency...)` 表示一个语义节点。轨迹较长，可按 `QSA`、`MTP`、`ACL`、`HCCL`、`Pool` 搜索；先看入口源代码再按需展开轨迹。
@@ -118,6 +121,7 @@ vllm_ascend/
 
 - [核心链路：一个请求的生命周期](#appendix-core-flow)
 - [特性覆盖、入口与调用关系](#appendix-features)
+- [Attention 结构、递归状态与执行后端](vllm_ascend/attention/README.md)
 - [缓存、HiSparse、PD 与 EPD](#appendix-cache)
 - [并行、MoE 与 EPLB](#appendix-parallel)
 - [异步调度与投机状态](#appendix-async)
@@ -168,6 +172,8 @@ PP 第一段做 embedding，后段接收 HC 中间状态；只算本 stage 的�
 四层中三层走 GDN，一层走 indexed QSA。第二层先运行 PLE。每层顺序是：
 
 `可选 PLE → HC mix → GDN/QSA → HC combine → HC mix → MoE → HC combine`。
+
+这里的 GDN 是带 conv history 和矩阵状态的递归线性注意力，QSA 是 indexer 选 Top-K 后读取原始 K/V 的稀疏注意力。通用 MHA/GQA/MQA、MLA、Mamba 和滑窗等机制放在 [独立 Attention 教学目录](vllm_ascend/attention/README.md)，用于比较模型语义与缓存形态，不会替换 Qwen3.8 的真实 GDN/QSA 分支。
 
 SP 下 HC 保留本地 token，attention/MLP 边界根据权重切分需求 gather，输出 reduce_scatter 回本地；不能同时再做一次完整 TP all_reduce。模型层无需知道请求来自 HTTP 还是离线 API，它只消费张量和 forward metadata。
 
@@ -257,6 +263,9 @@ block=4、prompt=8、chunk=4、max_new=4：
 | Prefix + Hybrid | KV 命中长度与 GDN/PLE/indexer 可恢复位置取共同边界 |
 | Chunk + PLE/GDN | chunk 边界保留历史；中途不能重置 conv/SSM/ngram |
 | Spec + Hybrid | 接受长度约束 KV 发布、SSM、conv、indexer partial group |
+| MHA/GQA/MQA + Paged/Flash | 头共享决定物理 KV 头数；Paged 管页，Flash 管计算 IO，二者不改变模型头语义 |
+| MLA + CacheSpec | 每 token 保存 latent + RoPE 分量，不能按普通 `K+V × KV heads` 估算页大小 |
+| Mamba/GDN + Prefix/Spec | 固定形状递归 state 要在共同边界 checkpoint；投机接受任意前缀时需保留候选状态 |
 | Graph + PCP/SP/DP | 逻辑 token、局部 token、物理 bucket 容量不同；mask/slots 不能混用 |
 | QSA + HiSparse | 先逻辑 TopK，再 cache resolve，再物理 KV attention；不能跳过 DMA event |
 | EP + EPLB + Quant | 迁移权重及 scale，完成后原子发布映射；padding 不计负载 |
@@ -289,7 +298,14 @@ block=4、prompt=8、chunk=4、max_new=4：
 
 ### Hybrid 不只是两张 K/V
 
-普通 Attention 的缓存随上下文长度增长。GDN 的 conv 与 SSM 是递推状态，需要知道“这个矩阵对应算到哪个 token”。PLE 还需要 ngram 上文和 short-conv 历史；QSA 的 raw KV、压缩 indexer key 和不完整组也不是同一缓存。
+普通 Attention 的缓存随上下文长度增长。GDN 的 conv history 与 recurrent matrix 是递推状态，需要知道“这个矩阵对应算到哪个 token”。PLE 还需要 ngram 上文和 short-conv 历史；QSA 的 raw KV、压缩 indexer key 和不完整组也不是同一缓存。
+
+| 层类型 | 每 token 追加 | 每请求/边界状态 | 恢复时最关键的信息 |
+|---|---|---|---|
+| MHA/GQA/MQA | K/V；数量由独立 KV heads 决定 | 通常无额外递归 state | block table、有效长度、Q→KV 头映射 |
+| MLA | 压缩 KV latent + 解耦 RoPE key | 通常无 GDN 式矩阵状态 | MLA 专用页布局与上/下投影关系 |
+| Sliding/Indexed Sparse | 窗口 KV 或候选池中的 KV/索引 | indexer、热页映射可能另有状态 | 可见窗口或逻辑 Top-K 到物理页的映射 |
+| SSM/Mamba/GDN | 不追加普通 K/V | 固定形状 recurrent/conv state checkpoint | state 对应的 token 边界及 accepted 长度 |
 
 Prefix Cache 只有在这些组能共同恢复时才可跳过计算。教学版给每个已提交完整块记录一个状态存在标记；上游通过 CacheSpec、manager/coordinator、布局和状态拷贝函数实现，不会无条件保存所有中间状态。页大小、窗口、状态拷贝和共享 allocation 均依赖对应 spec。
 
@@ -444,13 +460,21 @@ HBM 存权重、KV 与大张量，MTE 搬运数据到本地存储；Vector 做 n
 
 GDN 每请求保存 conv history 和递推矩阵，长 prompt 走 chunk 算法，短 decode 走 recurrent update。QSA 通过 indexer 对压缩组评分选 TopK，最后仍用原始 K/V 做稀疏 attention。PLE 使用 token 历史查大表并做短卷积；这个 Host 表和 HiSparse Host KV 是不同对象。
 
+### Attention 的模型语义、缓存和 kernel 是三层
+
+MHA/GQA/MQA 改变 Q 头如何共享 K/V 头；MLA 改变每 token 缓存为低秩 latent；滑窗、sink、indexed sparse 改变 query 的可见集合；SSM/Mamba 与 GDN 则分别用状态空间或 delta-rule 递归 state 传播历史。这些属于模型语义或状态表示。
+
+PagedAttention 负责 block table 与非连续物理页寻址，FlashAttention 负责 tile/online-softmax 和中间 IO；它们属于执行层。Ascend 后端还要根据 dtype、head layout、prefill/decode、图模式和并行拓扑选择具体 kernel。不能因为用了 FA3 就推断模型变成 GQA，也不能因为用了 PagedAttention 就按普通 KV 公式估算 MLA/GDN 缓存。
+
+教学落点分别是 [头共享与 MLA](vllm_ascend/attention/head_sharing.py)、[SSM/Mamba/GDN 状态](vllm_ascend/attention/recurrent_state.py)、[滑窗/稀疏/Cross/sink](vllm_ascend/attention/patterns.py) 和 [Flash 后端](vllm_ascend/attention/flash_attention.py)。它们使用符号节点展示调用和状态边界，没有实现真实 NPU 数值 kernel。
+
 HC 将多个残差流 mix 成一个 block 输入，再将输出按动态门控注入多个流。上游把 combine 延迟到下一次 mix 以融合；教学版每层显式 combine，让读者能直接看见依赖。PLE、deepstack 外部注入和 PP 边界都要求先物化待合并状态。
 
 ### 量化没有改变调用链归属
 
 Linear 的构造先选择 quant method，loader 加载量化权重及 scale，后处理转换成 backend 所需布局。Forward 时 W8A8 动态量化按 token 计算 activation scale，矩阵乘 int32 累加后反量化。W4A16/W8A16 保持 activation 高精度，由 weight-only 后端处理权重。
 
-MoE 的 group GEMM、LoRA 增量、EPLB 权重迁移都必须携带正确 scales/shards。KV quant 是另一组配置和 cache spec；GDN SSM 常需更高精度，不应因为线性层 W8A8 就一并转成 int8。
+MoE 的 group GEMM、LoRA 增量、EPLB 权重迁移都必须携带正确 scales/shards。KV quant 是另一组配置和 cache spec；GDN recurrent matrix 常需更高精度，不应因为线性层 W8A8 就一并转成 int8。
 
 ### 图模式
 
@@ -485,6 +509,10 @@ NONE 用 eager；PIECEWISE 将可捕获子图与动态图边界分开；FULL 捕
 | 页与前缀 | [vllm/v1/core/kv_cache_manager.py](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/v1/core/kv_cache_manager.py#L315) | `get_computed_blocks` |
 | 页池 | [vllm/v1/core/block_pool.py](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/v1/core/block_pool.py#L107) | `BlockPool` |
 | Hybrid CacheSpec | [vllm/v1/kv_cache_interface.py](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/v1/kv_cache_interface.py#L678) | `MambaSpec` |
+| GQA/MQA 头映射 | [vllm/v1/attention/backends/triton_attn.py](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/v1/attention/backends/triton_attn.py) | `num_queries_per_kv` |
+| MLA | [vllm/model_executor/layers/attention/mla_attention.py](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/model_executor/layers/attention/mla_attention.py) | `MLAAttention` |
+| Mamba/Mamba2 | [vllm/model_executor/layers/mamba/](https://github.com/vllm-project/vllm/tree/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/model_executor/layers/mamba) | scan/SSD 与 recurrent state |
+| GDN Ascend 后端 | [vllm_ascend/attention/gdn.py](https://github.com/vllm-project/vllm-ascend/blob/cccd7e7fc6b33d043213679be8b239e3f7a0d047/vllm_ascend/attention/gdn.py) | prefill/decode GDN dispatch |
 | MRV2 | [vllm/v1/worker/gpu/model_runner.py](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/v1/worker/gpu/model_runner.py#L1867) | `execute_model` |
 | 并行组 | [vllm/distributed/parallel_state.py](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/distributed/parallel_state.py#L2127) | `initialize_model_parallel` |
 | Qwen3Next 基础对照 | [vllm/model_executor/models/qwen3_next.py](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/model_executor/models/qwen3_next.py#L849) | `Qwen3NextForCausalLM` |
@@ -550,12 +578,13 @@ NONE 用 eager；PIECEWISE 将可捕获子图与动态图边界分开；FULL 捕
 | HC 每层立即 combine | mix/combine 原理与 PP 物化边界 | 原实现相同融合性能 |
 | Pool 教学适配器 | 框架 hidden→pool 分支 | checkpoint 原生支持 embedding 任务 |
 | 视觉编码器单节点组 | patch/encoder/merge/cache/EPD | ViT 每个数值层的完整实现 |
+| 特殊 Attention 符号骨干 | 头共享、latent cache、recurrent state、可见性模式和执行层边界 | 任一模型已支持这些机制的任意组合或达到生产 kernel 性能 |
 
 模型 MTP 与通用 `qwen3_next` 的公式不同；此仓按 Qwen4Exp 保留 embedding projection 与 per-branch hidden projection相加的路径。QSA 的 indexed_attention 名称也保留源码内部用法，不能直接把官方 config 原始 full_attention 字符串当成所有后端的已归一化层类型。
 
 ### 其他上游特性的边界
 
-Elastic EP、在线权重更新、其他 loader（netloader/bigtensor）、多租户 LoRA 管理、distributed Ray 容错、性能监控/exporter、分布式 tracing、音频/语音、diffusion、其他模型专用 MLA/滑窗/多层共享等没有逐个复刻生产实现。RFork、共享 PLE、外部缓存与细粒度 TP 已有独立教学骨干，见框架级目录；其中模型不适用的机制明确使用独立示例。源码表是本次实际核对的主链范围，并非“逐行读完两个仓库全部文件”的声明。
+Elastic EP、在线权重更新、其他 loader（netloader/bigtensor）、多租户 LoRA 管理、distributed Ray 容错、性能监控/exporter、分布式 tracing、音频/语音、diffusion，以及各模型专属 Attention 的生产后端没有逐个复刻。MLA、滑窗、Mamba 等已有独立语义骨干，但没有接入唯一 Qwen3.8 模型，也不表示支持任意组合。RFork、共享 PLE、外部缓存与细粒度 TP 同样以独立教学骨干说明边界。源码表是本次实际核对的主链范围，并非“逐行读完两个仓库全部文件”的声明。
 
 要求“一眼可读”与“两个生产仓库每项实现完全保真”不能同时满足；这里对压缩处逐项公开，避免用空类名冒充完整实现。进一步阅读可直接沿固定提交链接定位真实条件分支。
 
