@@ -103,6 +103,7 @@ vllm/
 vllm_ascend/
   platform.py                       配置、OOT 替换入口
   worker/{worker.py,v2/}             NPU 生命周期、MRV2、PCP
+  attention/                        头共享、MLA、递归状态、可见性模式与 Flash 后端
   models/qwen4_exp/                  QSA Union/GBSA 调度边界
   ops/{fused_moe,triton}/            MoE 和示意 Triton RMSNorm
   quantization/                     method 选择、打包、scale
@@ -230,6 +231,7 @@ block=4、prompt=8、chunk=4、max_new=4：
 | 共享 Qwen PLE 表 | [vllm_ascend/models/qwen4_exp/ple_embedding.py](vllm_ascend/models/qwen4_exp/ple_embedding.py) | 不可变 BF16 owner→attach identity/generation→选行 fetch→last-use/lease |
 | KVPP | [vllm_ascend/distributed/kvpp.py](vllm_ascend/distributed/kvpp.py) | KV 层存储 owner 与计算并行分开；非混合 MLA/SFA 独立示例，禁止接 Qwen4Exp |
 | Encoder Cache Offload | [vllm_ascend/distributed/ec_transfer/ec_connector/cpu/connector.py](vllm_ascend/distributed/ec_transfer/ec_connector/cpu/connector.py) | encoder features→CPU mmap/LRU→H2D 恢复，buffer 由完成事件保护 |
+| 特殊 Attention / 递归状态 | [vllm_ascend/attention/README.md](vllm_ascend/attention/README.md) | MHA/GQA/MQA 头共享、MLA latent cache、SSM/Mamba/GDN 状态、滑窗/稀疏/Cross/sink；区分模型语义与执行后端 |
 | Flash Attention | [vllm_ascend/attention/flash_attention.py](vllm_ascend/attention/flash_attention.py) | 分 tile 在线 softmax 与 FA3 后端入口；独立于当前模型的稀疏层实现 |
 | RFork | [vllm_ascend/model_loader/rfork/rfork_loader.py](vllm_ascend/model_loader/rfork/rfork_loader.py) | 兼容 seed/lease→注册/传输→完成；清理后 fallback；shared_target 复用 |
 | 批次不变性 | [vllm_ascend/batch_invariant.py](vllm_ascend/batch_invariant.py) | 算子/tiling/规约/通信分派与每请求 RNG；符号轨迹不构成数值保证 |
@@ -244,9 +246,9 @@ block=4、prompt=8、chunk=4、max_new=4：
 - [并行与 Fine-grained TP](vllm_ascend/distributed/README.md)
 - [PLE Offload 与共享表](vllm_ascend/models/qwen4_exp/README.md)
 - [RFork](vllm_ascend/model_loader/rfork/README.md)
-- [Flash Attention 与批次不变性](vllm_ascend/attention/README.md)
+- [Attention 结构、递归状态、Flash Attention 与批次不变性](vllm_ascend/attention/README.md)
 
-新机制入口为 `python -m examples.framework_features <name>`。可选：`mtp`、`dspark`、`dflash`、`adaptive`、`ngram`、`suffix`、`cpu-kv`、`ascendstore`、`mooncake`、`layerwise`、`encoder-offload`、`ple-offload`、`shared-ple`、`fine-tp`、`fine-tp-components`、`batch-invariance`、`rfork`、`rfork-fallback`、`rfork-shared`、`flash`、`kvpp`。所有设备操作依然是教学符号节点，没有增加测试代码。
+新机制入口为 `python -m examples.framework_features <name>`。可选：`mtp`、`dspark`、`dflash`、`adaptive`、`ngram`、`suffix`、`cpu-kv`、`ascendstore`、`mooncake`、`layerwise`、`encoder-offload`、`ple-offload`、`shared-ple`、`fine-tp`、`fine-tp-components`、`batch-invariance`、`rfork`、`rfork-fallback`、`rfork-shared`、`flash`、`kvpp`、`attention-variants`。所有设备操作依然是教学符号节点，没有增加测试代码。
 
 ### 特性之间最容易误解的关系
 

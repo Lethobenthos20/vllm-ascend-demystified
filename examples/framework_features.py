@@ -10,6 +10,18 @@ from vllm.multimodal.processing import MultiModalProcessor
 from vllm_ascend.distributed.ec_transfer.ec_connector.cpu.connector import ECCPUConnector
 from vllm_ascend.distributed.kvpp import KVPPManager
 from vllm_ascend.attention.flash_attention import FlashAttentionBackend, flash_attention_row
+from vllm_ascend.attention.head_sharing import (
+    HeadLayout,
+    HeadSharingAttention,
+    MultiLatentAttention,
+)
+from vllm_ascend.attention.patterns import AttentionPatterns
+from vllm_ascend.attention.recurrent_state import (
+    RecurrentStateLayer,
+    gdn_spec,
+    mamba_spec,
+    ssm_spec,
+)
 from vllm_ascend.model_loader.rfork.rfork_loader import RForkModelLoader
 from vllm_ascend.distributed.finegrained_tp import FineGrainedTP
 from dataclasses import replace
@@ -18,7 +30,7 @@ from dataclasses import replace
 SCENARIOS = ("mtp", "dspark", "dflash", "adaptive", "ngram", "suffix", "cpu-kv",
              "ascendstore", "mooncake", "layerwise", "encoder-offload", "ple-offload",
              "shared-ple", "fine-tp", "batch-invariance", "rfork", "rfork-fallback", "flash", "kvpp",
-             "fine-tp-components", "rfork-shared")
+             "fine-tp-components", "rfork-shared", "attention-variants")
 
 
 # 创建单个示意服务、运行请求并按需接入外部缓存或多模态输入。
@@ -48,6 +60,23 @@ def main(name="adaptive"):
             view = manager.before_attention(layer, local_rank=0)
             updated = b.emit("KVPP.example_attention_compute", view)
             manager.after_attention(layer, updated)
+    elif name == "attention-variants":
+        hidden = b.emit("AttentionVariants.hidden")
+        positions = b.emit("AttentionVariants.positions")
+        metadata = b.emit("AttentionVariants.block_tables_lengths_and_state_slots")
+        for layout in (HeadLayout(8, 8, 4), HeadLayout(8, 2, 4), HeadLayout(8, 1, 4)):
+            HeadSharingAttention(b, layout).forward(hidden, metadata)
+        mla = MultiLatentAttention(b)
+        mla.forward(hidden, positions, metadata, is_prefill=False)
+        for spec in (ssm_spec(), mamba_spec(), gdn_spec()):
+            RecurrentStateLayer(b, spec).forward(
+                hidden, metadata, is_prefill=True, speculative_tokens=3)
+        patterns = AttentionPatterns(b)
+        paged_kv, query = b.emit("AttentionVariants.paged_KV"), b.emit("AttentionVariants.query")
+        patterns.sliding_window(query, paged_kv, metadata, window=4)
+        patterns.indexed_sparse(query, paged_kv, metadata, topk=2)
+        patterns.cross_attention(query, b.emit("AttentionVariants.encoder_states"), metadata)
+        patterns.attention_sink(query, paged_kv, metadata, sink_tokens=1, window=4)
     elif name == "flash":
         fa = FlashAttentionBackend(b)
         fa.forward(b.emit("Q"), b.emit("paged_KV"), b.emit("valid_lengths_and_causal_metadata"))
