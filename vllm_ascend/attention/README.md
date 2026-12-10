@@ -53,9 +53,33 @@ MLA 与 MQA/GQA 不只是同一个“减少 KV heads”旋钮。MLA 把每 token
 cache[token] = [c_KV(token), k_PE(token)]
 ```
 
+用省略 bias、归一化与位置编码的简化式表示：
+
+```text
+h                    : [hidden_dim]
+c_KV = W_DKV · h     : [kv_lora_rank]
+K_nope = W_UK · c_KV : [num_heads × qk_nope_head_dim]
+V = W_UV · c_KV      : [num_heads × v_head_dim]
+```
+
+这里首先压缩的是特征维度：`hidden_dim → kv_lora_rank`，并不是把 query head 数压少。上投影后，特征再 reshape 为各个 head 的 K/V；所有 head 共享同一份低维 `c_KV` 作为信息来源。RoPE key 分量 `k_PE` 单独缓存，是因为位置相关的旋转变换不能直接按普通低秩 K/V 路径处理。
+
 prefill 后端可以重建多头 K/V；decode 常把 K 的上投影权重吸收到 Q 路径，在 latent 空间执行形似 MQA 的等价计算，再通过 V 上投影恢复多头输出。[head_sharing.py](head_sharing.py) 同时画出这两条语义路径，但不固定某个设备后端必须选哪一条。
 
 MLA 的页大小应按 `kv_lora_rank + qk_rope_head_dim` 等实际布局计算，不能继续套用普通 `2 × num_kv_heads × head_dim`。上游也使用独立 `MLAAttentionSpec`。
+
+### MLA 与 hybrid cache block size
+
+MLA 的 block 对齐粒度来自具体 backend kernel 的 tile/page 布局，不是 MLA 数学定义强制为某个数。当前上游 `HybridAttentionMambaModelConfig` 对普通 Attention 使用 16-token 对齐，对 MLA 使用更大的粒度：CUTLASS MLA 为 128，其他 MLA backend 为 64。换一种 kernel 实现，这些数字也可能变化。
+
+在 Attention + Mamba/GDN hybrid 模型中，vLLM 先计算一个 Attention token 的 cache 字节数，再选择能够容纳一个 recurrent state page、同时满足 backend 对齐的最小 block：
+
+```text
+required_tokens = ceil(mamba_state_page_bytes / attention_bytes_per_token)
+attn_block_size = ceil(required_tokens / kernel_alignment) × kernel_alignment
+```
+
+`mamba_cache_mode="all"` 还要求同时对齐 Mamba kernel 的 `chunk_size`，实际使用 `lcm(mamba_chunk_size, kernel_alignment)` 作为取整粒度；`align` 路径只取满足 Attention backend 对齐和 page 容量的最小合法值，随后令 `mamba_block_size = attention_block_size`。因此较大的 MLA 对齐粒度可能让最终 block size 更大、prefix cache 命中粒度更粗，但能满足对应 kernel 的访存和分块约束。
 
 ## SSM、Mamba、GDN：固定形状 state，不是逐 token KV
 
@@ -100,6 +124,7 @@ RoPE、ALiBi 属于位置编码/偏置，TP、DCP、PCP 属于并行切分，量
 
 - [vLLM GQA/MQA 后端头映射](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/v1/attention/backends/triton_attn.py)
 - [vLLM MLA layer](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/model_executor/layers/attention/mla_attention.py)
+- [vLLM hybrid Attention/Mamba block size 计算](https://github.com/vllm-project/vllm/blob/bcf2be96120005e9aea171927f85055a6a5c0cf6/vllm/model_executor/models/config.py#L103-L248)
 - [vLLM Mamba/Mamba2 layers](https://github.com/vllm-project/vllm/tree/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/model_executor/layers/mamba)
 - [vLLM recurrent state cache spec](https://github.com/vllm-project/vllm/blob/650396c3f6a5680ebe20f9eee1a154050ea76f19/vllm/v1/kv_cache_interface.py)
 - [固定 vLLM-Ascend GDN backend](https://github.com/vllm-project/vllm-ascend/blob/cccd7e7fc6b33d043213679be8b239e3f7a0d047/vllm_ascend/attention/gdn.py)
