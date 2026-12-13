@@ -8,7 +8,7 @@ vLLM 的目录主要按职责分层，而不是按特性命名。一项特性通
 
 | 你想找的能力 | 本仓 vLLM 骨干 | Ascend 接入或专用部分 |
 |---|---|---|
-| Prefix / Chunked Prefill / KV | [scheduler](v1/core/sched/scheduler.py)、[KVCacheManager](v1/core/kv_cache_manager.py) | 外部 Store、NPU 格式、搬运/connector |
+| Prefix / Chunked Prefill / KV | [scheduler](v1/core/sched/scheduler.py)、[调度逐段阅读](v1/core/sched/README.md)、[KVCacheManager](v1/core/kv_cache_manager.py) | 外部 Store、NPU 格式、搬运/connector |
 | MRV2 | [GPUModelRunner](v1/worker/gpu/model_runner.py)、[InputBatch](v1/worker/gpu/input_batch.py) | `vllm_ascend/worker/v2/model_runner.py` 继承与 padding 钩子 |
 | Graph / 档位 | [CudaGraphManager](v1/worker/gpu/cudagraph_utils.py) | `ACLGraphManager` 复用策略，替换 compiler/runtime |
 | CacheSpec / Group | [kv_cache_interface.py](v1/kv_cache_interface.py)、[attn_utils.py](v1/worker/gpu/attn_utils.py) | attention backend 的布局、kernel block 和参数更新 |
