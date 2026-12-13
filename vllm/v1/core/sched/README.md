@@ -165,6 +165,124 @@ Encoder cache 保存编码后的媒体特征，KV cache 保存注意力 Key/Valu
 | `self.current_step < request.next_decode_eligible_step` | PP + async 下，同一请求的 decode 尚未到允许轮次；保持与 Worker 采样 token 广播槽位环的节奏一致 |
 | `defer_prefills and request.is_prefill_chunk` | 本轮暂缓该请求的 prefill，允许其他 decode 请求继续 |
 
+## 沿运行请求循环看 num_new_tokens 如何逐步收窄
+
+下面摘录生产版的关键表达式，按执行顺序阅读；本仓 `schedule()` 使用更短的 `n` 表达本轮计划量，未完整实现以下全部分支。
+
+### 1. 先等到允许 decode 的轮次
+
+```python
+if self.current_step < request.next_decode_eligible_step:
+    req_index += 1
+    continue
+```
+
+PP + async 中，一次调度不等于整个流水线已经完成。此条件使同一请求的 decode 保持规定间隔，与 Worker 端采样 token 广播槽位环的节奏一致。不是让整个 batch 停下来：其他符合条件的请求仍可运行。
+
+### 2. 计算需求，再收窄成本轮计划量
+
+```python
+num_new_tokens = (
+    request.num_tokens_with_spec
+    + request.num_output_placeholders
+    - request.num_computed_tokens
+)
+if 0 < long_prefill_token_threshold < num_new_tokens:
+    num_new_tokens = long_prefill_token_threshold
+num_new_tokens = min(
+    num_new_tokens, token_budget, input_budget - draft_slots
+)
+```
+
+三个 `request` 字段全属于当前请求。`num_output_placeholders` 记录异步在途计算预计产生、但 ID 尚未返回的输出占位；`num_computed_tokens` 是调度进度，异步时不能只看成已返回的实际完成量。
+
+同一个 `num_new_tokens` 变量先表示“还需要算多少”，随后被覆盖为“本轮预算允许先算多少”，后续还可能缩小。例如 prompt 长 1000、已算 200，原需求是 800；若本轮只剩 128 额度，就先安排至多 128。这里的 new 是新增计算，不是新增输出。
+
+输入预算来自 `self.scheduler_config.max_num_batched_tokens`，对应 CLI `--max-num-batched-tokens`；计算预算还有独立配置 `--max-num-scheduled-tokens`。这是每轮 batch 的预算，不是 prompt 长度或剩余显存的直接读数。长 prompt 可以通过 chunked prefill 分轮处理；KV 分配是否成功仍要后续检查。
+
+三项都必须保留。例如请求需求 1000，PP 收窄后的计算预算 256，输入剩余额度 2048，draft 预留 4，则 `min(1000, 256, 2044) = 256`。只比较需求和输入预算会绕过 PP 限制。
+
+### 3. 限制位置，再处理 Mamba 切块
+
+```python
+num_new_tokens = min(
+    num_new_tokens,
+    self.max_model_len
+    - request.num_computed_tokens
+    - self.num_sampled_tokens_per_step,
+)
+if self.need_mamba_block_aligned_split:
+    num_new_tokens = self._mamba_block_aligned_split(request, num_new_tokens)
+```
+
+第一段避免位置超出最大模型长度，并留出每轮采样所需余量；推测解码一次可能安排多个 token，尤其需要限制。若最大长度 100、计算进度 90、采样预留 1，就至多安排 9 个。
+
+第二段处理需要块对齐的 Mamba/SSM 状态切分。递推状态表示处理到某个位置的累积结果；要复用位置 32 的状态，不能直接拿位置 36 的状态替代。这里对齐的是 token 切分位置，不是状态张量的字节大小。例如起点 16、原计划 20、块长 16，中间 chunk 可能缩到 16、结束于 32。实际函数还处理起点、尾块等条件，不能理解成无条件向下取整。本仓的简单块切分只展示这一思想。
+
+### 4. 规划 encoder 输入，必要时缩短文本区间
+
+```python
+encoder_inputs_to_schedule = None
+external_load_encoder_input: list[int] = []
+duplicate_encoder_inputs: list[int] = []
+publication_inputs: list[int] | None = [] if self.is_mm_encoder_only else None
+evictions: list[tuple[str, int]] = []
+new_encoder_compute_budget = encoder_compute_budget
+if request.has_encoder_inputs:
+    (
+        encoder_inputs_to_schedule,
+        num_new_tokens,
+        new_encoder_compute_budget,
+        external_load_encoder_input,
+        duplicate_encoder_inputs,
+        evictions,
+    ) = self._plan_encoder_inputs(
+        request,
+        request.num_computed_tokens,
+        num_new_tokens,
+        encoder_compute_budget,
+        shift_computed_tokens=self.num_prefill_lookahead,
+        publication_inputs=publication_inputs,
+    )
+```
+
+| 局部变量 | 规划内容 |
+|---|---|
+| `encoder_inputs_to_schedule` | 要执行 encoder 计算的输入索引 |
+| `external_load_encoder_input` | 从外部加载编码特征的输入索引 |
+| `duplicate_encoder_inputs` | 可复用相同特征的重复输入索引 |
+| `publication_inputs` | encoder-only 模式收集待发布特征的输入；其他模式为 `None` |
+| `evictions` | 相关 encoder 缓存淘汰记录 |
+| `new_encoder_compute_budget` | 规划后的剩余 encoder 计算预算 |
+
+函数根据本轮起点、长度、encoder 预算及 lookahead 判断需要哪些特征。这里只做规划，不是直接执行 encoder；返回值中的 `num_new_tokens` 可能变小。
+
+例如模型输入位置 0～59 为文字，60 开始是图片对应的特征区间；本轮如果不能准备该图片特征，可能先处理前面 60 个位置。60 只是示意，实际区间由 prompt、模板及多模态处理器决定。图片特征的 encoder 常为 ViT 或变体，还可能包含投影；音频使用对应编码器，不能把这里的 encoder 一律等同于 ViT。
+
+本仓用 `encoder_ready` 表示依赖是否就绪，没有复刻上述逐媒体规划和预算扣减。
+
+### 5. 为多模块 MTP 保留合适的 prefill 尾块
+
+```python
+num_new_tokens = self._reserve_prefill_lookahead(
+    request, request.num_computed_tokens, num_new_tokens
+)
+```
+
+此函数避免 chunk 停在距 prefill 终点不足 `num_prefill_lookahead` 的位置。比如 prompt 长 100、lookahead 为 4，起点 80、计划算 18 会停在 98，只留下 2 个 token；函数调整切分，避免形成过短尾块。具体调整遵循生产函数，不意味着额外生成 draft，也不是直接分配 KV。能直接完成 prefill 时与“停在终点附近但未完成”不同。
+
+### 6. 计划量为零时跳过当前请求
+
+```python
+if num_new_tokens == 0:
+    req_index += 1
+    continue
+```
+
+可能原因包括：PP 在途工作尚未返回、异步工作已到长度上限、encoder 计算或缓存不足、预算不足以形成 Mamba 对齐块，或不足以满足 MTP 尾块要求。
+
+`continue` 让其他请求仍有机会。例如 A 的图片特征预算不够，B 只需 decode 1 个 token，B 仍可能执行；若用 `break`，B 也无法被考察。这会偏离严格 FCFS，但可以利用剩余资源。跳过不表示取消，也不能仅凭计划量为 0 判断请求已结束。
+
 ## 从教学骨干回到生产实现
 
 | 本仓简化字段 / 方法 | 生产阅读主线 |
