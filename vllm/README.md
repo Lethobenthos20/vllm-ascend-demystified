@@ -26,3 +26,7 @@ vLLM 的目录主要按职责分层，而不是按特性命名。一项特性通
 建议按 `LLM/API → EngineCore → Scheduler/Cache → Executor/Worker → MRV2 → Model/backend → Sample/Pool → Commit` 读。先看[MRV2 及缓存/图管理](v1/worker/gpu/README.md)，再回各特性模块，而不是从 `qwen4_exp` 文件反推整个框架。
 
 官方入口：[Usage](https://docs.vllm.ai/en/stable/usage/)、[API](https://docs.vllm.ai/en/stable/api/)、[Contributing](https://docs.vllm.ai/en/stable/contributing/#job-board)。文档会变化，具体实现以根 README 的固定提交为准。
+
+## 调度案例补充 · PR #26599
+
+从 [Mamba 停点与请求等宽](v1/core/sched/README.md#mtp-tail) 读到 [Ascend 占位恢复](../vllm_ascend/core/README.md)，再运行 `python -m examples.mtp_tail`。观察同一个请求为何只差 1 个真实 token，却需要 4 个验证位置。

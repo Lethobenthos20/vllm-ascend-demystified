@@ -15,6 +15,10 @@ Status: current — 教学代码，参考快照固定于 2026-12-10。
 
 这是**符号教学实现**：Python 控制流与请求/页池状态能够运行；张量操作记录为有依赖的节点，不产生模型数值，也不连接真实通信、NPU、Mooncake 或 ACL Graph。输出 token `2` 来自显式固定的小词表示例，绝不是模型预测。文件里的 `emit(...)` 是数值/设备边界；调度、分配、映射、接受/拒绝和分支写在边界之外。
 
+## 调度补充案例 · PR #26599
+
+为什么只剩一个真实 token，仍要保留四个验证位置？从 [vLLM 的 Mamba 状态停点](vllm/v1/core/sched/README.md#mtp-tail) 读到 [vLLM-Ascend 的占位恢复与 DP 选图](vllm_ascend/core/README.md)，再运行 [示例](examples/mtp_tail.py) `python -m examples.mtp_tail`。案例单独标注[上游 PR](https://github.com/vllm-project/vllm-ascend/pull/26599) 与实验版本。
+
 ## 先读这四个地方
 
 1. [examples/read_flow.py](examples/read_flow.py)：创建配置、模型执行器、请求，跑完循环。

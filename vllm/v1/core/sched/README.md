@@ -304,3 +304,28 @@ if num_new_tokens == 0:
 配套生产辅助文件：`prefill_utils.py` 估算等待请求未缓存的 prefill 工作量；`pp_utils.py` 调整 PP 批次预算；`prefix_lm_scheduler.py` 通过完整前缀摘要隔离 PrefixLM 缓存并限制命中范围。它们的生产版本同样以本文固定提交为准，本仓没有逐一复制。
 
 读完这里可继续看 [MRV2：批次、图档位与 CacheSpec/Group](../../worker/gpu/README.md)，理解调度计划怎样转成 packed 输入和设备执行。
+
+<a id="mtp-tail"></a>
+## 补充案例：最后一个提示 token 为什么会改变整组的图模式？
+
+Status: dated — 2026-12-17，配套 vLLM `ebf0f0c00`，独立于上面的固定快照。
+
+在 [PR #26599](https://github.com/vllm-project/vllm-ascend/pull/26599) 的 P/D 分离用例中，D 侧已经拿到前 L−1 个位置的状态。最后一个提示 token 要在 D 上计算，才能取得下一位置的 logits。MTP3 为它预留三个无效草稿位置。**真实进度只差 1，验证窗口却要 4 行。** 这和异步调度记录尚未返回输出的 `num_output_placeholders` 是两件事。
+
+### 沿着三个判断读源码
+
+1. **需要状态停点吗？** [缓存规格](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/kv_cache_interface.py#L1091-L1097)检查是否有 `MambaSpec`。[调度器初始化](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/core/sched/scheduler.py#L465-L470)还要求开启 Prefix Caching。GDN 的递归状态随输入更新，复用前缀需要对应位置的状态快照。关闭前缀缓存仍然要维护运行状态。
+2. **哪几行被截掉？** [生产对齐函数](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/core/sched/scheduler.py#L646-L755)取窗口内部最早的必要停点。[教学函数](mamba_tail.py)只演示从块中间出发遇到普通块尾或共享停点的情况，省略内部检查点、部分命中与长 Prefill 分块。
+3. **为什么总行数不够判断？** [等宽检查](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/worker/utils.py#L1103-L1120)要求满足 Decode 资格且 `num_tokens == num_reqs * max_query_len`。30 条各 4 行可以等宽，31 条各 4 行加一条单行却有 `125 != 32 × 4`。在张量末尾填空不会改写请求的查询偏移和草稿索引。
+
+以 L=131070 为例，已处理 131069 个位置，计划终点是 131073。块尾 131072 落在窗口内部，保留 3 行。若 L=131069，终点恰为 131072，无需切分。一般地，普通停点 B 必须满足 `L−1 < B < L+K`，其中 K 为投机宽度。还需确认该停点实际生效。
+
+```text
+提示末尾       T 是真实输入，P 是无效占位，│ 是块尾
+131069         T P P P │      完整 4 行
+131070           T P P │ P    剩 3 行
+131071             T P │ P P  剩 2 行
+131072               T │ P P P  剩 1 行
+```
+
+接着看 [Ascend 如何决定是否恢复占位](../../../../vllm_ascend/core/README.md)。两个教学函数由[独立示例](../../../../examples/mtp_tail.py)串联，原有 `Scheduler.schedule()` 的简化执行路径保持不变。

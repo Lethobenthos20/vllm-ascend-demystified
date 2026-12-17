@@ -24,3 +24,7 @@ Ascend runner 除通用 InputBatch 外，还调整 FIA query offsets、dummy zer
 - [官方 Ascend 图模式指南](https://docs.vllm.ai/projects/ascend/zh-cn/latest/user_guide/feature_guide/graph_mode.html)
 - [固定提交指南](https://github.com/vllm-project/vllm-ascend/blob/cccd7e7fc6b33d043213679be8b239e3f7a0d047/docs/source/user_guide/feature_guide/graph_mode.md)
 - [Ascend MRV2 graph mixin/manager](https://github.com/vllm-project/vllm-ascend/blob/cccd7e7fc6b33d043213679be8b239e3f7a0d047/vllm_ascend/worker/v2/aclgraph_utils.py)
+
+## 跨层案例 · 调度如何影响图重放
+
+[PR #26599 教学示例](../core/README.md)沿用本目录的 ACLGraphManager。先对照 125 行混合宽度与 128 行等宽，再看 DP 协调后的模式。修复位置在请求调度阶段，图管理器本身保持不变。

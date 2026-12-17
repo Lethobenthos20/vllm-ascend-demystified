@@ -17,3 +17,7 @@ QSA、GDN、HC 和 Union GBSA 是模型内部组件/内核选路，保留在代�
 - [共享 Qwen PLE 表指南](https://docs.vllm.ai/projects/ascend/zh-cn/latest/user_guide/feature_guide/qwen_shared_ple.html)
 - [固定提交指南](https://github.com/vllm-project/vllm-ascend/blob/cccd7e7fc6b33d043213679be8b239e3f7a0d047/docs/source/user_guide/feature_guide/qwen_shared_ple.md)
 - [上游 Host/共享 lookup](https://github.com/vllm-project/vllm-ascend/blob/cccd7e7fc6b33d043213679be8b239e3f7a0d047/vllm_ascend/models/qwen4_exp/ple_embedding.py)
+
+## GDN 状态与 MTP 验证行
+
+GDN 运行状态和可复用的前缀快照有不同生命周期。参见 [vLLM 状态停点](../../../vllm/v1/core/sched/README.md#mtp-tail) 和 [Ascend 调度案例](../../core/README.md)。这条路径按 MambaSpec 和前缀缓存配置启用，不依赖 Qwen 模型名。
