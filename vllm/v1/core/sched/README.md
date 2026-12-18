@@ -315,7 +315,7 @@ Status: dated — 2026-12-17，配套 vLLM `ebf0f0c00`，独立于上面的固�
 ### 沿着三个判断读源码
 
 1. **需要状态停点吗？** [缓存规格](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/kv_cache_interface.py#L1091-L1097)检查是否有 `MambaSpec`。[调度器初始化](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/core/sched/scheduler.py#L465-L470)还要求开启 Prefix Caching。GDN 的递归状态随输入更新，复用前缀需要对应位置的状态快照。关闭前缀缓存仍然要维护运行状态。
-2. **哪几行被截掉？** [生产对齐函数](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/core/sched/scheduler.py#L646-L755)取窗口内部最早的必要停点。[教学函数](mamba_tail.py)只演示从块中间出发遇到普通块尾或共享停点的情况，省略内部检查点、部分命中与长 Prefill 分块。
+2. **哪几行被截掉？** [生产对齐函数](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/core/sched/scheduler.py#L646-L755)取窗口内部最早的必要停点。[教学函数](mamba_tail.py)接收已解析的共享、尾部和内部检查点条件，假定单步预算至少一块。详见[前缀查找和检查点](#hybrid-prefix)。
 3. **为什么总行数不够判断？** [等宽检查](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/worker/utils.py#L1103-L1120)要求满足 Decode 资格且 `num_tokens == num_reqs * max_query_len`。30 条各 4 行可以等宽，31 条各 4 行加一条单行却有 `125 != 32 × 4`。在张量末尾填空不会改写请求的查询偏移和草稿索引。
 
 以 L=131070 为例，已处理 131069 个位置，计划终点是 131073。块尾 131072 落在窗口内部，保留 3 行。若 L=131069，终点恰为 131072，无需切分。一般地，普通停点 B 必须满足 `L−1 < B < L+K`，其中 K 为投机宽度。还需确认该停点实际生效。
@@ -329,3 +329,40 @@ Status: dated — 2026-12-17，配套 vLLM `ebf0f0c00`，独立于上面的固�
 ```
 
 接着看 [Ascend 如何决定是否恢复占位](../../../../vllm_ascend/core/README.md)。两个教学函数由[独立示例](../../../../examples/mtp_tail.py)串联，原有 `Scheduler.schedule()` 的简化执行路径保持不变。
+
+<a id="hybrid-prefix"></a>
+## 从前缀查找到 Mamba 检查点
+
+[原讲义第 3–8 页](mamba-prefix-mtp.md#page-3) · [页池](../block_pool.py) · [查找实现](../hybrid_prefix.py) · [切分实现](mamba_tail.py) · [运行示例](../../../../examples/mamba_prefix.py)
+
+在仓库根目录运行 `python -m examples.mamba_prefix`。先读示例里的两次 `common_prefix`，再跟进 `split_prefill`。
+
+### 相同输入如何定位物理页
+
+以每页 4 个 token 为例。把 A 到 L 看作 token ID。请求一是 ABCD EFGH IJKL，请求二是 ABCD EFGH XYZW。前两页相同，第三页不同。每页键包含父哈希、当前页 token 和额外身份信息。即使 EFGH 相同，父前缀变了也不能共用第二页。查找时再配上缓存组 ID。示例用稳定元组的 SHA-256 演示依赖关系，线上哈希与序列化由配置决定。
+
+| 查找 | 判断 | 结果 |
+|---|---|---|
+| Attention 组顺序查找 | 从头到第一个缺页为止 | 两个连续物理页，覆盖 8 个 token |
+| Mamba 组反向查找 | 在连续 KV 范围内找最近可用状态 | 若只保存 S4，只能从 4 恢复 |
+| 增加 S8 快照后重新查询 | 两类状态都覆盖相同前缀 | 从第 9 个 token 开始计算 |
+
+递推状态 S6 已包含 E 和 F。另一个请求 ABCDXY 需要从 S4 接入 X，使用 S6 会多带入 EF。每个位置都参与递推，只有选定位置的状态需要额外保存。关闭前缀复用后，同一请求仍使用 KV 和当前递推状态。
+
+[通用教学缓存管理器](../kv_cache_manager.py)使用完整前缀元组和快照集合。新增示例沿用 BlockPool，单独展示等块长的多组搜索，仅查询页号。实际使用前还需要固定引用、校验缓存身份和限制最大命中长度。远端交接可以补足本地缺失的状态。
+
+### 100 个真实 token 为什么分成两次调度
+
+假设块长 512、提示长度 1100，当前已处理 1000，单步预算充足。若后端只能在本步末尾导出状态，直接算到 1100 会缺少 S1024。下一块尾为 `(1000 // 512 + 1) * 512 = 1024`，严格落在 (1000, 1100) 内。第一个返回值是 24。完成计算并记录状态后，调度器下一轮从 1024 开始，预算足够时返回 76。切分函数只决定本次长度，状态导出由执行后端负责。
+
+| 判断顺序 | 会改变什么 |
+|---|---|
+| 存在 Mamba 层且启用前缀缓存 | 进入对齐检查，首次请求没有缓存命中也可进入 |
+| 已处理长度达到 max(提示长度, 已知总长度 − 1) | 跳过切分，已恢复请求的输出重算可能仍在此范围内 |
+| 尚未到达提示末段 | 常规预算下向下对齐，返回 0 时调度器需延后 |
+| 从块中间开始、最后可缓存整块、尾部检查点、共享前缀分叉 | 选择窗口内部最早的必要停点，返回与起点的差 |
+| 后端能在本次 Forward 内导出所需快照 | 可跳过相应普通停点，仍需尊重强制共享停点 |
+
+教学参数 `internal_checkpoint=True` 表示调用方已验证后端能力、查询起点、哈希粒度及导出对齐。生产实现见 [检查点有效性](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/kv_cache_interface.py#L712-L744) 和 [MambaManager](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/core/single_type_kv_cache_manager.py#L2564)。算例中的 512 为显式配置，不能从后端默认值推断实际块长。
+
+接着读 [D 端接管与宽度恢复](../../../../vllm_ascend/core/README.md#handoff)。

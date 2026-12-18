@@ -17,6 +17,10 @@ Status: current — 教学代码，参考快照固定于 2026-12-10。
 
 ## 调度补充案例 · PR #26599
 
+[原讲义全文 · 15 页可检索 Markdown 与原版图](vllm/v1/core/sched/mamba-prefix-mtp.md) · [前缀查找和检查点](vllm/v1/core/sched/README.md#hybrid-prefix) · [Worker 选图](vllm/v1/worker/gpu/README.md#mixed-width)
+
+先运行 `python -m examples.mamba_prefix`，观察 KV 页齐全时为何还要找 S8，以及 100 个真实 token 如何分成 24 和 76 两步。
+
 为什么只剩一个真实 token，仍要保留四个验证位置？从 [vLLM 的 Mamba 状态停点](vllm/v1/core/sched/README.md#mtp-tail) 读到 [vLLM-Ascend 的占位恢复与 DP 选图](vllm_ascend/core/README.md)，再运行 [示例](examples/mtp_tail.py) `python -m examples.mtp_tail`。案例单独标注[上游 PR](https://github.com/vllm-project/vllm-ascend/pull/26599) 与实验版本。
 
 ## 先读这四个地方

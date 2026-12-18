@@ -29,6 +29,19 @@ def main():
             results.append(f"{sum(widths)}/{group[0].cg_mode}")
         print(length, f"   {before} → {after}      ", *results, sep="  ")
 
+    # 图中四条请求的最小复现。0 行的延后请求不送入 Worker。
+    assert dispatch([4, 4, 4, 1]).cg_mode == "NONE"
+    assert dispatch([4] * 4).cg_mode == "FULL"
+    assert schedule_tail(131072, budget=3) == (0, 0, [])
+    assert schedule_tail(131072, model_limit=131075) == (1, 1, [])
+    assert schedule_tail(131072, dynamic=True) == (1, 1, [])
+    assert schedule_tail(131072, prefill_scheduled=True) == (1, 1, [])
+    for k in (1, 2, 3, 4, 8):
+        for length in range(512 - k, 514):
+            before, after, slots = schedule_tail(length, drafts=k)
+            assert (after < before) == (512 - k < length <= 512)
+            assert slots == [-1] * k
+
     # 不能越过显式阈值或提示末尾强制检查点。关闭对齐时本来就保留完整窗口。
     assert schedule_tail(131072, threshold=2) == (2, 1, [])
     assert schedule_tail(131072, shared_boundary=131072) == (4, 1, [])

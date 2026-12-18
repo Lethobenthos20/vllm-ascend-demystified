@@ -72,3 +72,19 @@ PCP 的局部 token 重排、SP 的 token 对齐、DP 的 collective 容量、gr
 - [官方 CUDA Graphs 设计](https://docs.vllm.ai/en/stable/design/cuda_graphs/)
 
 运行：`python -m examples.mrv2_layout`；它打印模式对照、spec K=2 档位、padding、DP 协商和两种 group 划分。
+
+<a id="mixed-width"></a>
+## 从 13 行判断本步能否重放
+
+[讲义第 10–14 页](../../core/sched/mamba-prefix-mtp.md#page-10) · [教学实现](cudagraph_utils.py) · [调度来源](../../../../vllm_ascend/core/README.md#handoff)
+
+在固定宽度 MTP3、FULL_DECODE_ONLY、无自适应验证且有匹配图档位的示例中，四条请求 [4,4,4,1] 总计 13 行，达不到 4 × 4。恢复三个无效占位后，四条请求均为 4 行。整批末尾额外填三行无法修复第四条请求的查询偏移。
+
+| 生产函数 | 断点处检查 |
+|---|---|
+| [get_uniform_decode_token_count](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/worker/utils.py#L1103-L1120) | Decode 资格和等宽同时满足才返回宽度，混合时返回 None |
+| [CudaGraphManager.dispatch](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/worker/gpu/cudagraph_utils.py#L557-L601) | 等宽时优先尝试固定图。其他候选仍可匹配，兼容时提前 return desc，全部失败才返回 NONE |
+| [sync_cudagraph_and_dp_padding](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/worker/gpu/dp_utils.py#L186-L224) | 普通 DP 路径协调模式与宽度。一个 rank 投 NONE 可使全组退图 |
+| [execute_model](https://github.com/vllm-project/vllm/blob/ebf0f0c00ceaff5d77d097b8aedd73dfe8d06c71/vllm/v1/worker/gpu/model_runner.py#L2212-L2250) | FULL 显式 replay，其他分支还需区分 PIECEWISE 和 NONE |
+
+运行 `python -m examples.mtp_tail` 对照四请求断言和 DP4 输出。日志中同时看每条请求的宽度、协调前后的模式及主模型 replay。草稿模型独立选图。
