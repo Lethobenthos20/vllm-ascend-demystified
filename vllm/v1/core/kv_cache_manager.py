@@ -10,6 +10,8 @@ from vllm_ascend.distributed.kv_transfer.kv_pool.store import (
 
 
 class KVCacheManager:
+    # tables 管逻辑页 -> 物理页，不规定页内 H/N 轴序或 K/V 是否交织。
+    # 可执行地址示例见 kv_page_layout.py；专题见同目录 KV_LAYOUT.md。
     # 初始化缓存规格、页池、请求页表和可选外部存储。
     def __init__(self, config, backend=None):
         # self.c：配置

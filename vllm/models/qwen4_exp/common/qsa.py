@@ -20,7 +20,9 @@ class QSAAttention:
         q = self.b.emit("QK_norm_partial_MRoPE.query", proj, positions)
         k = self.b.emit("QK_norm_partial_MRoPE.key", proj, positions)
         v = self.b.emit("split.value", proj)
-        raw_kv = self.q.cache_write(self.b.emit("pack_KV", k, v))
+        # 逻辑配对不意味着 K/V 字节已交织；普通缓存暴露独立 K/V 视图。
+        raw_kv = self.q.cache_write(self.b.emit("QSA.logical_KV_pair", k, v,
+                                               storage="separate K/V views; page layout is independent"))
         written = (self.hot.write(raw_kv, meta) if self.hot else
                    self.b.emit("QSA.store_raw_KV", raw_kv, meta))
         # self.last_kv_write：KV 写入依赖

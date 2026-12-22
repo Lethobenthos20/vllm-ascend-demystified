@@ -9,7 +9,8 @@ class HiSparseCache:
 
     # 写入 resident 行并完成 Host 镜像存储。
     def write(self, kv, meta):
-        resident = self.b.emit("HiSparse.write_resident_rows", kv, meta)
+        resident = self.b.emit("HiSparse.write_resident_rows", kv, meta,
+                               row_layout="[head0 K,V | head1 K,V | ...]; contiguous per-token row")
         return self.b.emit("HiSparse.finish_write_and_store_host", resident,
                            ordering="D2H done before recycle; increment generation on reuse")
 

@@ -2,6 +2,8 @@
 
 Status: current
 
+页表与页内字节排列的区别见 [KV 布局专题](../../../../vllm/v1/core/KV_LAYOUT.md)，可运行 `python -m examples.kv_page_layout`。教学重排代码位于 `vllm_ascend/hisparse/page_transfer.py`，不代表普通 Mooncake 注册限制已经放开。
+
 这里按“管理什么对象、谁持有权威数据、何时允许复用”组织能力，而不是按模型内核名组织。数值和网络是符号节点，页引用与外部 key/LRU 的教学控制流是真实 Python。
 
 | 能力 | 骨干 | 调用位置与关键依赖 |

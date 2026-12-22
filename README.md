@@ -25,6 +25,8 @@ Status: current — 教学代码，参考快照固定于 2026-12-10。
 
 ## 先读这四个地方
 
+KV 布局专题：[页管理、Head/Token 轴序与 K/V 交织](vllm/v1/core/KV_LAYOUT.md)。运行 `python -m examples.kv_page_layout` 查看非连续物理页及 HiSparse Host 行重排；此补充不改变原固定快照。
+
 1. [examples/read_flow.py](examples/read_flow.py)：创建配置、模型执行器、请求，跑完循环。
 2. [vllm/v1/engine/core.py](vllm/v1/engine/core.py)：`schedule → execute_model → sample/pool → update_from_output`。
 3. [vllm/models/qwen4_exp/amd/model.py](vllm/models/qwen4_exp/amd/model.py)：`PLE → HC → GDN/QSA → HC → MoE → final mixer`。
