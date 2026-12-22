@@ -2,6 +2,8 @@
 
 Status: current
 
+QKV 的 TP 分片、O 投影后的 `[T,D]` 归约，以及 PCP 的 query 分工、KV 收集与位置恢复，见[彩色图文专题](../../docs/tp-pcp-qkv.md)。其中 D=hidden size，d=head_dim。
+
 本节教学整理与维护：[Lethobenthos20](https://github.com/Lethobenthos20)。上游实现的作者与归属仍以固定源码和仓库许可证为准。
 
 这一目录把容易混用的概念分为三层：**模型语义**决定每个 token 与什么信息交互，**缓存表示**决定跨 step 保存什么，**执行后端**决定如何在设备上高效计算。同一个模型结构可以使用不同 kernel；同一个 Flash/Paged 后端也可以服务多种头布局。

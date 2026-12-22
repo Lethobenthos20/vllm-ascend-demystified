@@ -25,6 +25,8 @@ Status: current — 教学代码，参考快照固定于 2026-12-10。
 
 ## 先读这四个地方
 
+TP／PCP 通信专题：[从 QKV 到 O 投影：分片、维度与通信量](docs/tp-pcp-qkv.md)。含 7 张重绘彩色图，统一以 D 表示 hidden size；运行 `python -m examples.tp_pcp_communication` 核对 TP 部分和、交错 token、QKV 与位置恢复。
+
 KV 布局专题：[页管理、Head/Token 轴序与 K/V 交织](vllm/v1/core/KV_LAYOUT.md)。运行 `python -m examples.kv_page_layout` 查看非连续物理页及 HiSparse Host 行重排；此补充不改变原固定快照。
 
 1. [examples/read_flow.py](examples/read_flow.py)：创建配置、模型执行器、请求，跑完循环。

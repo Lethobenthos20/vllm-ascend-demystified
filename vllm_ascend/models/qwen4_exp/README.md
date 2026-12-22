@@ -2,6 +2,8 @@
 
 Status: current
 
+并行维度补充：[QKV → Attention → O 投影与 TP/PCP 通信](../../../docs/tp-pcp-qkv.md)。对应教学入口是上游骨干的 `common/qsa.py`、`ParallelState` 和 Ascend 的 `PCPManager`；示例区分本地 Q 与收集的 KV。
+
 QSA、GDN、HC 和 Union GBSA 是模型内部组件/内核选路，保留在代码里解释模型 forward，**不列为框架级特性**。模型主入口是 `vllm/models/qwen4_exp/amd/model.py`。
 
 ## PLE Offload 与共享 Qwen PLE 表

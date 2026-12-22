@@ -35,10 +35,14 @@ class ParallelState:
     # 调用按输出通道分片的线性投影。
     def column_linear(self, x, name, quant):
         # W 按输出通道切；后续操作可直接消费本地 heads，无需立即 all_gather。
+        # 数学 Wq[D,A/p]：X[T,D] -> Q_local[T,A/p]。
+        # GQA 的 Wk/Wv 输出宽度按 KV heads 计算，不能一律写成 A/p。
         return quant.linear(x, name, shard="output", tp=self.c.tp)
 
     # 调用按输入通道分片的投影并按需规约部分和。
     def row_linear(self, x, name, quant, reduce=True):
+        # O 投影：[T,A/p] @ [A/p,D] -> [T,D] 部分和；通信的是激活，非权重。
+        # 维度与 PCP 对照见本目录 README.md、../../docs/tp-pcp-qkv.md（仓库专题）。
         local = quant.linear(x, name, shard="input", tp=self.c.tp)
         if not reduce:
             return local

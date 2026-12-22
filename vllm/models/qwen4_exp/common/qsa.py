@@ -16,6 +16,8 @@ class QSAAttention:
 
     # 串联 QSA 投影、KV 写入、压缩索引选择与稀疏注意力。
     def forward(self, x, positions, meta, is_prefill, layer):
+        # QKV 的 token 行对应 x 的原始位置；PCP token 分片不会重置 RoPE 位置。
+        # 本教学骨干不展开全部 PCP KV gather；数学/位置例子见 examples.tp_pcp_communication。
         proj = self.p.column_linear(x, f"layers.{layer}.qkv_gate", self.q)
         q = self.b.emit("QK_norm_partial_MRoPE.query", proj, positions)
         k = self.b.emit("QK_norm_partial_MRoPE.key", proj, positions)
@@ -43,4 +45,5 @@ class QSAAttention:
             attended = self.p.merge_dcp_attention(attended,
                 self.b.emit("local_max", attended), self.b.emit("local_sum", attended))
         gated = self.b.emit("multiply_sigmoid_output_gate", attended, proj)
+        # 本地 Z[T_local,A/TP] 经 O 投影回 [T_local,D]，再按 TP/SP 规则归约。
         return self.p.row_linear(gated, f"layers.{layer}.o_proj", self.q, reduce=not self.p.c.sp)
