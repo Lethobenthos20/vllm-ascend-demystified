@@ -1,5 +1,7 @@
 # vLLM CUDA Graph 与 Ascend 图路径
 
+补充专题：[Qwen4 的 torch.compile、增强图、静态内核与 FULL_DECODE_ONLY](../../docs/qwen4-compile-graph.md)。该专题单独固定 2026-12-27 的源码，附真实源码阅读附件，回答为什么已有 Decode 捕图仍需要模型编译适配；不替换下文的原教学快照。
+
 Status: current — 以根 README 的固定提交为准。
 
 模式、capture descriptor、档位选择与 fallback 的通用策略在 `vllm/v1/worker/gpu/cudagraph_utils.py`；[acl_graph.py](acl_graph.py) 继承它，替换编译器和 runtime。名字沿用 `cudagraph_mode` 不意味着 Ascend 在调用 CUDA。

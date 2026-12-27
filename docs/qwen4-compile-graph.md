@@ -1,0 +1,112 @@
+# Qwen4：模型编译、增强图、静态内核与 Decode 图回放
+
+Status: dated — 2026-12-27，按下列固定源码解释；不把参数声明当作设备执行证据。
+
+## 先回答最容易混淆的问题
+
+**`FULL_DECODE_ONLY` 决定捕获、回放哪些执行；`torch.compile` 及其后端决定怎样处理模型计算图。两者有关联，但不是同一个开关。**
+
+没有 PR #28749，Qwen4 也可以捕获原有 Decode 执行序列并回放。该 PR 补齐 backbone 的编译注册和 PLE 的编译兼容性，不是新增 Decode 图模式。
+
+| 项目 | 控制什么 | 不能单独证明什么 |
+|---|---|---|
+| `FULL_DECODE_ONLY` | 对满足运行条件的 uniform Decode 使用完整图捕获与回放；其他批次按调度和后端能力处理 | 模型已进入 Dynamo/FX 编译、静态内核已执行 |
+| `support_torch_compile` | 声明模型支持 vLLM 的编译包装及动态输入维度 | 每个算子都被优化，或任意输入都能无回退执行 |
+| `enable_npugraph_ex` | 在 AscendCompiler 中选择增强图编译后端 | 仅有配置日志不能证明模型抵达该后端 |
+| `enable_static_kernel` | 在上述后端中为支持的算子、形状启用静态内核优化 | 所有算子都变成静态内核，或性能必然提高 |
+
+## 两个优化都需要模型编译吗？
+
+**对本文所跟踪的 vLLM-Ascend `AscendCompiler` 路径而言，是：它们通过模型计算图编译流程接入，但不是两个独立、重复的整模型编译过程。**
+
+1. `AscendCompiler.compile()` 收到 FX 图。
+2. `enable_npugraph_ex=true` 时进入 `npugraph_ex_compile()`；否则走 `fusion_pass_compile()`。
+3. 增强图后端配置中，`enable_static_kernel=true` 才设置 `static_kernel_compile=True`，旧后端接口使用对应的嵌套配置。
+4. `initialize_cache()` 只有在 **GraphEx 与 static 同时开启**时才初始化该静态内核运行时。
+
+因此，GraphEx 可以开启而 static 关闭；在这条集成路径中，**只打开 static、关闭 GraphEx，不等于静态内核已经启用**。这不是声称所有 CANN 或第三方静态内核机制都必须经过此接口。
+
+| 模型进入编译 | GraphEx | Static | 本文路径的含义 |
+|---|---|---|---|
+| 否 | 任意 | 任意 | 这些配置不足以证明编译后端执行；独立的图捕获仍可能成功 |
+| 是 | false | false | 使用其他 Ascend FX 融合编译路径 |
+| 是 | true | false | 增强图后端，无该静态内核优化 |
+| 是 | true | true | 增强图后端，并尝试支持范围内的静态内核优化 |
+| 是 | false | true | 不会因此进入本文的 GraphEx 静态内核初始化、编译路径 |
+
+硬件能力不支持时，配置层还可能主动关闭相关选项。最终应核对生效配置和运行路径，不能只看原始命令行。
+
+## 编译究竟为了什么？
+
+模型 Python 代码先被追踪为 FX 计算图，后端据此进行适用的图变换、形状专门化及内核选择，减少重复的运行时准备工作。不同后端的具体融合、生成、缓存能力不同，不能把所有收益统称为“所有算子融合”。
+
+静态内核利用已知或受限的形状信息，对支持的算子进行专门化。当前实现会根据图捕获档位、Decode 查询宽度及模型配置计算相关形状范围；**示例中的 `[1,2,4]` 是实验档位，不应写成模型代码的特判条件**。
+
+编译结果可能混合优化后的内核、原有算子和自定义算子。Python 自定义算子边界能使追踪继续，但也可能隐藏内部计算，不能据此声称边界内部被编译器融合。
+
+## 编译与图捕获、回放有什么区别？
+
+- **编译处理“怎么算”**：接收计算图，生成或组织优化后的执行 callable。
+- **捕获处理“把哪段执行录下来”**：记录设备执行及其依赖、缓冲区等；要求满足该图路径的运行约束。
+- **回放处理“怎样重复执行”**：复用记录好的序列，减少 CPU 逐算子准备和下发开销。
+
+```mermaid
+flowchart TD
+    A[模型 Python 与动态维度注册] --> B[Dynamo / FX 计算图]
+    B --> C{enable_npugraph_ex}
+    C -->|true| D[增强图编译后端]
+    C -->|false| E[其他 Ascend FX 融合路径]
+    D --> F{enable_static_kernel}
+    F -->|true| G[支持算子与形状的静态内核优化]
+    F -->|false| H[不启用该静态内核优化]
+    G --> I[预热执行]
+    H --> I
+    E --> I
+    I --> J[按 FULL_DECODE_ONLY 等模式捕获]
+    J --> K[正式请求选择图并回放]
+    L[未进入模型编译的原有执行] --> J
+```
+
+这张图描述两层职责，不表示所有后端都严格只有一次预热、一次编译或一次捕获。实际启动可能为多个形状、层或图分段反复准备。
+
+## 为什么模型启动时还要编译？
+
+启动准备通常包含权重加载、执行预热、编译或缓存加载以及图捕获。开启相关优化后，把部分成本放在启动阶段，是为了让后续大量 Decode 步骤复用结果。
+
+这与“重新编译 vLLM 环境”不同：前者是模型运行时的计算图/内核准备，后者是安装阶段构建 C++/Ascend 扩展。复用预编译容器不代表模型启动时完全不发生编译。
+
+后端配置中的 `force_eager=True` 用于图捕获前的 FX 执行安排，**不能直接解释成整个模型强制 eager、增强图被关闭**。
+
+## “回放静态编译后的算子，所以性能更好”是否正确？
+
+可以作为条件化理解：**模型确实进入编译路径、支持的算子与形状命中优化后，Decode 捕获的执行序列可以包含优化后的内核，后续回放复用它们。**
+
+但不是所有算子都会静态化，也不保证一定更快。收益受覆盖范围、请求形状、编译边界、内存与通信开销影响；启动耗时、缓存、数值正确性同样需要验证。不能把某次包含其他模型优化的历史收益全归因于这个 PR。
+
+## PR #28749 补齐的两处适配
+
+1. backbone 使用 `support_torch_compile` 注册动态 token 维度，包括 input ids、位置、流水线中间张量和输入 embedding。
+2. 追踪期间将 PLE 短卷积包装成模型内自定义算子：执行时从 forward context 查找层，声明 residual 的原地更新；eager 调用保留原实现。
+
+该封装处理原实现中 NPU 格式选项及请求状态不适合直接由 Dynamo 追踪的问题。它不根据某个测试并发、输入长度或捕图档位决定是否正确执行。
+
+## 如何证明真正生效
+
+应分层保存证据：
+
+1. 最终生效配置，而不只是脚本中有 `true`。
+2. 模型实际进入 `AscendCompiler` 和增强图后端的日志或可复核调用证据。
+3. 静态内核初始化、编译/加载与适用形状的证据；安装包加载成功不等于所有正式请求都执行了静态内核。
+4. Decode 捕图、正式图回放及无意外回退的证据。
+5. 固定输入的 eager/图模式正确性、独立性能对照和完整任务精度。
+
+为单独比较 GraphEx + static，可明确设置 `enable_super_kernel=false`：当前配置兼容逻辑可能在未显式指定 super 时继承 static 的值，避免把 super 的影响一并算入。
+
+## 源码版本与阅读入口
+
+- vLLM-Ascend main：[`86f638ed2`](https://github.com/vllm-project/vllm-ascend/commit/86f638ed2)。
+- verified vLLM：[`a2bf3a188a584643c9e5ef558afa33badbae3959`](https://github.com/vllm-project/vllm/commit/a2bf3a188a584643c9e5ef558afa33badbae3959)。
+- Qwen4 适配：[PR #28749](https://github.com/vllm-project/vllm-ascend/pull/28749)，原始候选 `b7ac44b5f`；本页原理说明不等于该 PR 的设备验证结论。
+- [AscendCompiler 与后端选项](https://github.com/vllm-project/vllm-ascend/blob/86f638ed2/vllm_ascend/compilation/compiler_interface.py)：`compile()`、`initialize_cache()`、`_configure_backend()`。
+- [配置和硬件降级](https://github.com/vllm-project/vllm-ascend/blob/86f638ed2/vllm_ascend/ascend_config.py)：`AscendCompilationConfig`。
+- [实际源码快照及来源清单](../references/qwen4-compile/README.md)。这些是阅读材料，独立于本仓无需 NPU 的符号教学引擎。

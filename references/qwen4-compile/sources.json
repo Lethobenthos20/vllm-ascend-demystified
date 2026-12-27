@@ -1,0 +1,112 @@
+[
+  {
+    "file": "ascend-main/vllm_ascend/compilation/compiler_interface.py",
+    "repository": "vllm-project/vllm-ascend",
+    "commit": "86f638ed289d480cac305f2a94b1fdbfbe74f3b5",
+    "path": "vllm_ascend/compilation/compiler_interface.py",
+    "source_lines": [
+      1,
+      384
+    ],
+    "sha256": "fd9b1925b35a7ae7fd344de6e0be8def5936c576f223d4f7cd7b619ceb889909",
+    "source_file_sha256": "fd9b1925b35a7ae7fd344de6e0be8def5936c576f223d4f7cd7b619ceb889909",
+    "url": "https://github.com/vllm-project/vllm-ascend/blob/86f638ed289d480cac305f2a94b1fdbfbe74f3b5/vllm_ascend/compilation/compiler_interface.py#L1"
+  },
+  {
+    "file": "ascend-main/vllm_ascend/compilation/acl_graph.py",
+    "repository": "vllm-project/vllm-ascend",
+    "commit": "86f638ed289d480cac305f2a94b1fdbfbe74f3b5",
+    "path": "vllm_ascend/compilation/acl_graph.py",
+    "source_lines": [
+      1,
+      300
+    ],
+    "sha256": "afec1f2b45d06f6cd3f23c3e47c86cd75c4aba4e78bd36924e9ba338945ee4cc",
+    "source_file_sha256": "afec1f2b45d06f6cd3f23c3e47c86cd75c4aba4e78bd36924e9ba338945ee4cc",
+    "url": "https://github.com/vllm-project/vllm-ascend/blob/86f638ed289d480cac305f2a94b1fdbfbe74f3b5/vllm_ascend/compilation/acl_graph.py#L1"
+  },
+  {
+    "file": "ascend-main/vllm_ascend/ascend_config_excerpt.py",
+    "repository": "vllm-project/vllm-ascend",
+    "commit": "86f638ed289d480cac305f2a94b1fdbfbe74f3b5",
+    "path": "vllm_ascend/ascend_config.py",
+    "source_lines": [
+      227,
+      277
+    ],
+    "sha256": "bf6ee116eced0c374571b62cf2fddb7afcf95ecb6214d03636c6427bbb6dd0ef",
+    "source_file_sha256": "03a67635cbf833d5fc56070d6a418204e2a9a9b94d3d1aa7662f3a19902e2a0a",
+    "url": "https://github.com/vllm-project/vllm-ascend/blob/86f638ed289d480cac305f2a94b1fdbfbe74f3b5/vllm_ascend/ascend_config.py#L227",
+    "includes_original_license_header": true
+  },
+  {
+    "file": "pr28749/vllm_ascend/models/qwen4_exp/model_excerpt.py",
+    "repository": "vllm-project/vllm-ascend",
+    "commit": "b7ac44b5f74b0d51523e627614c73b7d5d5f9b4b",
+    "path": "vllm_ascend/models/qwen4_exp/model.py",
+    "source_lines": [
+      163,
+      403
+    ],
+    "sha256": "e271a8f174c637e11bf9ac92a3581325ecad327277624380a1f4caa5828dec0b",
+    "source_file_sha256": "d96de933242c3fe06e89afeade66591aaec93f2e8e928caf52659fc99cd3292a",
+    "url": "https://github.com/vllm-project/vllm-ascend/blob/b7ac44b5f74b0d51523e627614c73b7d5d5f9b4b/vllm_ascend/models/qwen4_exp/model.py#L163",
+    "includes_original_license_header": true
+  },
+  {
+    "file": "pr28749/vllm_ascend/models/qwen4_exp/ple_excerpt.py",
+    "repository": "vllm-project/vllm-ascend",
+    "commit": "b7ac44b5f74b0d51523e627614c73b7d5d5f9b4b",
+    "path": "vllm_ascend/models/qwen4_exp/ple.py",
+    "source_lines": [
+      503,
+      557
+    ],
+    "sha256": "93d81ecd5fd9d436f5e5a41632cf62f84134e8e995822e2636bcac035152b6bc",
+    "source_file_sha256": "60e4b0c41f8855318a3bd7c244e3520d3ce5183f3460da09ebcc52436c4b6b74",
+    "url": "https://github.com/vllm-project/vllm-ascend/blob/b7ac44b5f74b0d51523e627614c73b7d5d5f9b4b/vllm_ascend/models/qwen4_exp/ple.py#L503",
+    "includes_original_license_header": true
+  },
+  {
+    "file": "pr28749/tests/ut/models/qwen4_exp/test_ple_internal_format_excerpt.py",
+    "repository": "vllm-project/vllm-ascend",
+    "commit": "b7ac44b5f74b0d51523e627614c73b7d5d5f9b4b",
+    "path": "tests/ut/models/qwen4_exp/test_ple_internal_format.py",
+    "source_lines": [
+      457,
+      484
+    ],
+    "sha256": "ef6f874a904564d07a4affef1e0ddb38c04b82984ae3b2c44131011e6075f7ad",
+    "source_file_sha256": "e6287e6efdf8037d08fca224d85af4346afb4f9da7d14d30c7b1e43ccd27da1b",
+    "url": "https://github.com/vllm-project/vllm-ascend/blob/b7ac44b5f74b0d51523e627614c73b7d5d5f9b4b/tests/ut/models/qwen4_exp/test_ple_internal_format.py#L457",
+    "includes_original_license_header": true
+  },
+  {
+    "file": "vllm/vllm/compilation/decorators_excerpt.py",
+    "repository": "vllm-project/vllm",
+    "commit": "a2bf3a188a584643c9e5ef558afa33badbae3959",
+    "path": "vllm/compilation/decorators.py",
+    "source_lines": [
+      77,
+      252
+    ],
+    "sha256": "f61c13bd35a9d975a4cae104d65edbe27b83862298dc2ec565839ae7ad2d87e5",
+    "source_file_sha256": "429d4fd359c16e722f638e3ff4207177f19742b99f849cadb636e54362c02a20",
+    "url": "https://github.com/vllm-project/vllm/blob/a2bf3a188a584643c9e5ef558afa33badbae3959/vllm/compilation/decorators.py#L77",
+    "includes_original_license_header": true
+  },
+  {
+    "file": "vllm/vllm/config/compilation_excerpt.py",
+    "repository": "vllm-project/vllm",
+    "commit": "a2bf3a188a584643c9e5ef558afa33badbae3959",
+    "path": "vllm/config/compilation.py",
+    "source_lines": [
+      168,
+      225
+    ],
+    "sha256": "58882372fef148dcbd141b8e5e34dfa3d2212f73cbadd5f66564bd242934038e",
+    "source_file_sha256": "d43291dcf4f3e306453525079f37506c14776d8efd6b79071a8b929af271a017",
+    "url": "https://github.com/vllm-project/vllm/blob/a2bf3a188a584643c9e5ef558afa33badbae3959/vllm/config/compilation.py#L168",
+    "includes_original_license_header": true
+  }
+]
