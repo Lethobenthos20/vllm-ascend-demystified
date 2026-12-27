@@ -1,0 +1,676 @@
+{
+  "date": "2026-12-27",
+  "conditions": {
+    "model": "F10 BF16",
+    "tp": 4,
+    "ep": true,
+    "input_tokens": 15000,
+    "common_prefix_tokens_approximately": 2100,
+    "prefix_cache": true,
+    "speculative_decoding": false
+  },
+  "thresholds": {
+    "ttft_p90_ms_less_than": 500,
+    "tpot_p90_ms_less_than": 10
+  },
+  "screening20": [
+    {
+      "concurrency": 2,
+      "output_tokens": 1,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0,
+      "burstiness": 1,
+      "ttft": {
+        "mean": 1911.0088809160516,
+        "p90": 2102.6551493909333,
+        "median": 963.4106063749641,
+        "max": 10709.41826980561
+      },
+      "tpot": null,
+      "qps": 1.0332,
+      "actual_average_concurrency": 1.9746,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52
+    },
+    {
+      "concurrency": 2,
+      "output_tokens": 500,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0,
+      "burstiness": 1,
+      "ttft": {
+        "mean": 882.0079462137073,
+        "p90": 1017.1361125074327,
+        "median": 765.6490926165134,
+        "max": 3633.769921027124
+      },
+      "tpot": {
+        "mean": 12.824098307607633,
+        "p90": 13.016565110933836,
+        "median": 12.760557373332416,
+        "max": 20.68645965946252
+      },
+      "qps": 0.2746,
+      "actual_average_concurrency": 1.9995,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52
+    },
+    {
+      "concurrency": 4,
+      "output_tokens": 1,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0,
+      "burstiness": 1,
+      "ttft": {
+        "mean": 1804.3644648278132,
+        "p90": 2298.397268215195,
+        "median": 1717.2171885613352,
+        "max": 2529.7810519114137
+      },
+      "tpot": null,
+      "qps": 2.1128,
+      "actual_average_concurrency": 3.8126,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52
+    },
+    {
+      "concurrency": 4,
+      "output_tokens": 500,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0,
+      "burstiness": 1,
+      "ttft": {
+        "mean": 1141.1698838928714,
+        "p90": 1589.2829431220896,
+        "median": 1034.136971225962,
+        "max": 2367.317429278046
+      },
+      "tpot": {
+        "mean": 17.195585618058747,
+        "p90": 19.32324698514012,
+        "median": 16.757769171868958,
+        "max": 21.079223894165132
+      },
+      "qps": 0.4112,
+      "actual_average_concurrency": 3.9974,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52
+    },
+    {
+      "concurrency": 2,
+      "output_tokens": 1,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 2.11,
+      "burstiness": 1,
+      "ttft": {
+        "mean": 874.9576049624011,
+        "p90": 936.4235125016422,
+        "median": 921.8942769803107,
+        "max": 1115.4279680922627
+      },
+      "tpot": null,
+      "qps": 2.0897,
+      "actual_average_concurrency": 1.8287,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "elapsed_seconds": 9.5708835
+    },
+    {
+      "concurrency": 2,
+      "output_tokens": 500,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 2.11,
+      "burstiness": 1,
+      "ttft": {
+        "mean": 742.2140246257186,
+        "p90": 994.5695451460779,
+        "median": 745.7939963787794,
+        "max": 1137.2357769869268
+      },
+      "tpot": {
+        "mean": 12.32677702190082,
+        "p90": 12.824172001025959,
+        "median": 12.340048803035206,
+        "max": 13.30410847104414
+      },
+      "qps": 0.2898,
+      "actual_average_concurrency": 1.998,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "elapsed_seconds": 69.002146
+    },
+    {
+      "concurrency": 4,
+      "output_tokens": 1,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 2.11,
+      "burstiness": 1,
+      "ttft": {
+        "mean": 1208.7267527822405,
+        "p90": 1886.5305619314315,
+        "median": 1163.480116520077,
+        "max": 2112.9930280148983
+      },
+      "tpot": null,
+      "qps": 2.0327,
+      "actual_average_concurrency": 2.4572,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "elapsed_seconds": 9.8393015
+    },
+    {
+      "concurrency": 4,
+      "output_tokens": 500,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 2.11,
+      "burstiness": 1,
+      "ttft": {
+        "mean": 874.4890129659325,
+        "p90": 1321.3124674279247,
+        "median": 878.8977626245469,
+        "max": 1677.0246331579983
+      },
+      "tpot": {
+        "mean": 17.026853720790037,
+        "p90": 17.988756038845782,
+        "median": 16.8099361621142,
+        "max": 18.03427705268762
+      },
+      "qps": 0.417,
+      "actual_average_concurrency": 3.9073,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "elapsed_seconds": 47.9661308
+    },
+    {
+      "concurrency": 2,
+      "output_tokens": 1,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0.15,
+      "burstiness": 1,
+      "ttft": {
+        "mean": 542.2683941433206,
+        "p90": 785.726307053119,
+        "median": 480.98342842422426,
+        "max": 828.4237124025822
+      },
+      "tpot": null,
+      "qps": 0.1504,
+      "actual_average_concurrency": 0.0816,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "elapsed_seconds": 133.0110339
+    },
+    {
+      "concurrency": 2,
+      "output_tokens": 500,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0.15,
+      "burstiness": 1,
+      "ttft": {
+        "mean": 530.8906022692099,
+        "p90": 541.5504304226488,
+        "median": 531.1920018866658,
+        "max": 691.2368526682258
+      },
+      "tpot": {
+        "mean": 11.769720690533937,
+        "p90": 12.83686329276564,
+        "median": 11.912959615675684,
+        "max": 12.84365886393076
+      },
+      "qps": 0.1449,
+      "actual_average_concurrency": 0.9277,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "elapsed_seconds": 138.05468439999999
+    },
+    {
+      "concurrency": 4,
+      "output_tokens": 1,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0.15,
+      "burstiness": 1,
+      "ttft": {
+        "mean": 489.5738467341289,
+        "p90": 491.18837937712675,
+        "median": 476.13049065694213,
+        "max": 685.9618672169745
+      },
+      "tpot": null,
+      "qps": 0.1751,
+      "actual_average_concurrency": 0.0858,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "elapsed_seconds": 114.1988463
+    },
+    {
+      "concurrency": 4,
+      "output_tokens": 500,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0.15,
+      "burstiness": 1,
+      "ttft": {
+        "mean": 581.4668039558455,
+        "p90": 767.8431374952202,
+        "median": 521.9251986127347,
+        "max": 1232.8847306780517
+      },
+      "tpot": {
+        "mean": 12.793658539430727,
+        "p90": 15.463698317832455,
+        "median": 13.048847684196247,
+        "max": 16.576284543612974
+      },
+      "qps": 0.1449,
+      "actual_average_concurrency": 1.0091,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "elapsed_seconds": 138.0588872
+    },
+    {
+      "concurrency": 2,
+      "output_tokens": 1,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0.15,
+      "burstiness": 0,
+      "ttft": {
+        "mean": 495.8029692526907,
+        "p90": 512.2165179811418,
+        "median": 482.10224648937583,
+        "max": 682.9481557942927
+      },
+      "tpot": null,
+      "qps": 0.1573,
+      "actual_average_concurrency": 0.078,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "overlap_requests": 0,
+      "arrival_gap_s": {
+        "mean": 6.666671360426239,
+        "min": 6.666471086908132,
+        "max": 6.666844109073281
+      },
+      "elapsed_seconds": 127.1480724
+    },
+    {
+      "concurrency": 2,
+      "output_tokens": 500,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0.15,
+      "burstiness": 0,
+      "ttft": {
+        "mean": 495.09709626436234,
+        "p90": 502.3593628779054,
+        "median": 480.8578926604241,
+        "max": 685.1293109357357
+      },
+      "tpot": {
+        "mean": 9.763118931473063,
+        "p90": 9.784396748732261,
+        "median": 9.752064558373156,
+        "max": 9.910533311058261
+      },
+      "qps": 0.1515,
+      "actual_average_concurrency": 0.8131,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "overlap_requests": 0,
+      "arrival_gap_s": {
+        "mean": 6.666670842047193,
+        "min": 6.666345166042447,
+        "max": 6.667006589937955
+      },
+      "elapsed_seconds": 132.0090643
+    },
+    {
+      "concurrency": 4,
+      "output_tokens": 1,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0.15,
+      "burstiness": 0,
+      "ttft": {
+        "mean": 491.8560892343521,
+        "p90": 498.2668295037002,
+        "median": 480.0948118790984,
+        "max": 678.6730466410518
+      },
+      "tpot": null,
+      "qps": 0.1573,
+      "actual_average_concurrency": 0.0774,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "overlap_requests": 0,
+      "arrival_gap_s": {
+        "mean": 6.666668410412967,
+        "min": 6.666435236576945,
+        "max": 6.666930889245123
+      },
+      "elapsed_seconds": 127.1392132
+    },
+    {
+      "concurrency": 4,
+      "output_tokens": 500,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0.15,
+      "burstiness": 0,
+      "ttft": {
+        "mean": 494.2208186490461,
+        "p90": 500.41246782056993,
+        "median": 480.92484776861966,
+        "max": 680.8219719678164
+      },
+      "tpot": {
+        "mean": 9.752684103778538,
+        "p90": 9.78669474099227,
+        "median": 9.750917327136758,
+        "max": 9.799052366729311
+      },
+      "qps": 0.1515,
+      "actual_average_concurrency": 0.812,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "overlap_requests": 0,
+      "arrival_gap_s": {
+        "mean": 6.666668580943032,
+        "min": 6.666374816093594,
+        "max": 6.666847608983517
+      },
+      "elapsed_seconds": 132.036448
+    },
+    {
+      "concurrency": 2,
+      "output_tokens": 1,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0.17,
+      "burstiness": 0,
+      "ttft": {
+        "mean": 495.29197830706835,
+        "p90": 505.453382153064,
+        "median": 482.33889788389206,
+        "max": 674.9801319092512
+      },
+      "tpot": null,
+      "qps": 0.1782,
+      "actual_average_concurrency": 0.0883,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "overlap_requests": 0,
+      "arrival_gap_s": {
+        "mean": 5.882355756935124,
+        "min": 5.882025425788015,
+        "max": 5.882629569154233
+      },
+      "elapsed_seconds": 112.2542371
+    },
+    {
+      "concurrency": 2,
+      "output_tokens": 500,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0.17,
+      "burstiness": 0,
+      "ttft": {
+        "mean": 498.0756769189611,
+        "p90": 505.94663862138987,
+        "median": 484.91087555885315,
+        "max": 695.8209741860628
+      },
+      "tpot": {
+        "mean": 9.748486671195494,
+        "p90": 9.78297019556523,
+        "median": 9.73908735610888,
+        "max": 9.791161851931312
+      },
+      "qps": 0.1708,
+      "actual_average_concurrency": 0.9157,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "overlap_requests": 0,
+      "arrival_gap_s": {
+        "mean": 5.882362172742815,
+        "min": 5.882228736300021,
+        "max": 5.882525107823312
+      },
+      "elapsed_seconds": 117.129604
+    },
+    {
+      "concurrency": 4,
+      "output_tokens": 1,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0.17,
+      "burstiness": 0,
+      "ttft": {
+        "mean": 500.49810393247753,
+        "p90": 524.7197395656258,
+        "median": 485.377887962386,
+        "max": 684.6335977315903
+      },
+      "tpot": null,
+      "qps": 0.1782,
+      "actual_average_concurrency": 0.0892,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "overlap_requests": 0,
+      "arrival_gap_s": {
+        "mean": 5.882353889069667,
+        "min": 5.851914268918335,
+        "max": 5.912615165114403
+      },
+      "elapsed_seconds": 112.25029090000001
+    },
+    {
+      "concurrency": 4,
+      "output_tokens": 500,
+      "requests": 20,
+      "success": 20,
+      "fail": 0,
+      "rr": 0.17,
+      "burstiness": 0,
+      "ttft": {
+        "mean": 488.16803207155317,
+        "p90": 496.64756776764995,
+        "median": 477.7809807565063,
+        "max": 668.6388379894197
+      },
+      "tpot": {
+        "mean": 9.745782336177218,
+        "p90": 9.778642971143276,
+        "median": 9.745995630276855,
+        "max": 9.789785628724015
+      },
+      "qps": 0.1708,
+      "actual_average_concurrency": 0.914,
+      "prefix_hits": 34560.0,
+      "prefix_queries": 300000.0,
+      "prefix_hit_percent": 11.52,
+      "overlap_requests": 0,
+      "arrival_gap_s": {
+        "mean": 5.882357790110339,
+        "min": 5.8820367362350225,
+        "max": 5.882686148863286
+      },
+      "elapsed_seconds": 117.0938072
+    }
+  ],
+  "full100": [
+    {
+      "concurrency": 2,
+      "output_tokens": 1,
+      "requests": 100,
+      "success": 100,
+      "fail": 0,
+      "rr": 0.17,
+      "burstiness": 0,
+      "ttft": {
+        "mean": 485.9193237591535,
+        "p90": 492.58015151135623,
+        "median": 482.18479193747044,
+        "max": 672.579295001924
+      },
+      "tpot": null,
+      "qps": 0.1716,
+      "actual_average_concurrency": 0.0834,
+      "prefix_hits": 188160.0,
+      "prefix_queries": 1500000.0,
+      "prefix_hit_percent": 12.544,
+      "overlap_requests": 0,
+      "arrival_gap_s": {
+        "mean": 5.882353959402841,
+        "min": 5.881893003825098,
+        "max": 5.8828664012253284
+      },
+      "elapsed_seconds": 582.8382429
+    },
+    {
+      "concurrency": 2,
+      "output_tokens": 500,
+      "requests": 100,
+      "success": 100,
+      "fail": 0,
+      "rr": 0.17,
+      "burstiness": 0,
+      "ttft": {
+        "mean": 489.75078916177154,
+        "p90": 497.2421418875456,
+        "median": 485.67775124683976,
+        "max": 689.108869060874
+      },
+      "tpot": {
+        "mean": 9.747348170184376,
+        "p90": 9.779239712536842,
+        "median": 9.74293473645119,
+        "max": 9.816609120522747
+      },
+      "qps": 0.1702,
+      "actual_average_concurrency": 0.911,
+      "prefix_hits": 188160.0,
+      "prefix_queries": 1500000.0,
+      "prefix_hit_percent": 12.544,
+      "overlap_requests": 0,
+      "arrival_gap_s": {
+        "mean": 5.882358106069568,
+        "min": 5.881483860779554,
+        "max": 5.883387185167521
+      },
+      "elapsed_seconds": 587.6861476
+    },
+    {
+      "concurrency": 4,
+      "output_tokens": 1,
+      "requests": 100,
+      "success": 100,
+      "fail": 0,
+      "rr": 0.15,
+      "burstiness": 0,
+      "ttft": {
+        "mean": 488.66604928392917,
+        "p90": 498.85407499969006,
+        "median": 483.73551690019667,
+        "max": 670.8951336331666
+      },
+      "tpot": null,
+      "qps": 0.1514,
+      "actual_average_concurrency": 0.074,
+      "prefix_hits": 188160.0,
+      "prefix_queries": 1500000.0,
+      "prefix_hit_percent": 12.544,
+      "overlap_requests": 0,
+      "arrival_gap_s": {
+        "mean": 6.666666314739621,
+        "min": 6.666155664715916,
+        "max": 6.667274841107428
+      },
+      "elapsed_seconds": 660.4844651999999
+    },
+    {
+      "concurrency": 4,
+      "output_tokens": 500,
+      "requests": 100,
+      "success": 100,
+      "fail": 0,
+      "rr": 0.15,
+      "burstiness": 0,
+      "ttft": {
+        "mean": 488.34727582521737,
+        "p90": 496.9264165032655,
+        "median": 483.3213894162327,
+        "max": 689.2450386658311
+      },
+      "tpot": {
+        "mean": 9.753258938645434,
+        "p90": 9.779857165592617,
+        "median": 9.740737106796646,
+        "max": 10.303621052508662
+      },
+      "qps": 0.1503,
+      "actual_average_concurrency": 0.8049,
+      "prefix_hits": 188160.0,
+      "prefix_queries": 1500000.0,
+      "prefix_hit_percent": 12.544,
+      "overlap_requests": 0,
+      "arrival_gap_s": {
+        "mean": 6.666673041353322,
+        "min": 6.665831242222339,
+        "max": 6.66752663301304
+      },
+      "elapsed_seconds": 665.3410556
+    }
+  ]
+}
