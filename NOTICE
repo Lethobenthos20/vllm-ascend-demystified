@@ -12,3 +12,10 @@ The educational files are simplified, newly written explanations and symbolic
 implementations. They are not an official vLLM or Qwen distribution.
 Qwen3.8-Flash-Next model configuration is referenced for architecture identity;
 no model weights are distributed and no model-weight license is granted here.
+
+AISBench client supplement (2026-12-27):
+The tools/aisbench_test directory contains user-provided benchmark client files
+verified against an actual experiment, plus redacted runtime configuration and offline
+reporting helpers. See provenance.json for exact source and delivery hashes.
+The AISBench package itself and model/evaluation data are not redistributed.
+This supplement is separate from the symbolic educational implementations.

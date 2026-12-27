@@ -1,0 +1,103 @@
+{
+  "status": "dated",
+  "verified_date": "2026-12-27",
+  "origin": "User-provided AISBench client, checked against the files used by the serving experiment. No model data or machine-specific configuration is published.",
+  "aisbench_version": "3.1.20261013",
+  "runtime_client_sha256": {
+    "aisbench_test.py": "a3ef5be081d95b628f69d200cbca8d8200752f4da3357a300a26be1839c406f1",
+    "default_api.py": "27ad96549354f898fcebb12182ac27b12ac45233ec3bea325694f15c791812eb",
+    "save_file.py": "63104f4fc752e36c88f8807ed42fbafce848171dd84554cd897e25e7157eb68b",
+    "process_dataset.py": "6c49edd066fde75ad696f5b095303ddff82fcdd47fb792ae57f3e6979730d9e6",
+    "gen_multi_prefix_dataset.py": "f2f85bc48118dcb6a9418a0ba57b3691a253777ed8135074b3a66300baaf09b0"
+  },
+  "aisbench_implementation_sha256": {
+    "tasks/utils.py": "2286b919176884332f7a430326ccf139d292568ad6b370379ae0f46a0ff264f3",
+    "tasks/openicl_api_infer.py": "941a689f996767529b13a2b78f5b3c926f2d0b97d91de5f6f30d26e5efe346ca",
+    "utils/config/build.py": "c5ea09d67b757676c56c518d031c9228dedbff75ecaaa51f659c5c4fda69ba4c",
+    "summarizers/default_perf.py": "e33857dd2a55030bd594d554d30598030fc4358489dc539ebe50dd54b3a2fd43"
+  },
+  "published_sha256": {
+    ".gitattributes": "7838e7b4e35936535722880b45331695098550edc6dfbefba8699c839cfa0c31",
+    ".gitignore": "739186dbed0c24769e37dcc446fed277126bea77f75a741373e5227219cf5b44",
+    "aisbench_test.py": "a3ef5be081d95b628f69d200cbca8d8200752f4da3357a300a26be1839c406f1",
+    "build_aisbench_exact_token_dataset.py": "ead60c25feba1623e631b9954daef827f3a0186fc431f155623bd21eff281052",
+    "config.py": "26ff9351f3a7a27c7631525bb54a443046eea8e6efee19bf68eac0a58efe5023",
+    "default_api.py": "27ad96549354f898fcebb12182ac27b12ac45233ec3bea325694f15c791812eb",
+    "gen_multi_prefix_dataset.py": "f2f85bc48118dcb6a9418a0ba57b3691a253777ed8135074b3a66300baaf09b0",
+    "ignore_eos_ab_probe.py": "a8bf5c42aec2d8779f9c9f92542bf5aaa52f3dd111a56345174bcb27ab99addf",
+    "process_dataset.py": "6c49edd066fde75ad696f5b095303ddff82fcdd47fb792ae57f3e6979730d9e6",
+    "README.md": "edd96bf370be2bb2ddf173b090df11c7331382580cd48aafae486786ec1f3ee4",
+    "README.original.md": "48be17e2eb9644ed14ae1be8644c904505aaa77a98419bf894b91e64f219cc82",
+    "requirements.txt": "2e72c4194381e31b333b091dae92a2049cafb45eabe46a37a801a7157a6baff2",
+    "save_file.py": "63104f4fc752e36c88f8807ed42fbafce848171dd84554cd897e25e7157eb68b",
+    "summarize_run.py": "e64eb11c616585f2cfe49e2bc60711c0f7a3a94e4e43f6c5a873a3ff7df651f9",
+    "test_performance.sh": "40a4a5347d947235b66a070d3f4b703d9a87685b2b0b49f51d389bb6ee04f4e1",
+    "verify_snapshot.py": "c3d2154077cbed40e9a612037f18c42941390d07ec2e4b2e1b3482b4b5a600dc",
+    "templates/config.original.py": "2711fd2a06bb681184d6ccb9828200e532c4516c8aabcf1d28957ba986ef54e5",
+    "templates/default_api.b1.py": "00752cd8dff57ae7d7e0eb6ddb35aee95a2db6574456a100a9e22ce1daf2350c",
+    "templates/default_api.original.py": "716c706413055a833a43eeb3b259b0fce61e1ece44cf79874caff1dda91f0f85"
+  },
+  "changes": {
+    "config.py": "Actual experiment configuration structure with fixed paths and values; user identifiers replaced by xxx and endpoint remains loopback. Set these real paths for your machine.",
+    "summarize_run.py": "New offline summary helper, validated against archived results.",
+    "verify_snapshot.py": "New offline SHA-256 checker.",
+    "default_api.py": "Exact measured burstiness=0 template.",
+    "templates/default_api.b1.py": "Exact measured default burstiness=1 template."
+  },
+  "user_directory_files": {
+    "aisbench_test.py": {
+      "sha256": "a3ef5be081d95b628f69d200cbca8d8200752f4da3357a300a26be1839c406f1",
+      "published_sha256": "a3ef5be081d95b628f69d200cbca8d8200752f4da3357a300a26be1839c406f1",
+      "changed": false
+    },
+    "process_dataset.py": {
+      "sha256": "6c49edd066fde75ad696f5b095303ddff82fcdd47fb792ae57f3e6979730d9e6",
+      "published_sha256": "6c49edd066fde75ad696f5b095303ddff82fcdd47fb792ae57f3e6979730d9e6",
+      "changed": false
+    },
+    "gen_multi_prefix_dataset.py": {
+      "sha256": "f2f85bc48118dcb6a9418a0ba57b3691a253777ed8135074b3a66300baaf09b0",
+      "published_sha256": "f2f85bc48118dcb6a9418a0ba57b3691a253777ed8135074b3a66300baaf09b0",
+      "changed": false
+    },
+    "save_file.py": {
+      "sha256": "63104f4fc752e36c88f8807ed42fbafce848171dd84554cd897e25e7157eb68b",
+      "published_sha256": "63104f4fc752e36c88f8807ed42fbafce848171dd84554cd897e25e7157eb68b",
+      "changed": false
+    },
+    "build_aisbench_exact_token_dataset.py": {
+      "sha256": "ead60c25feba1623e631b9954daef827f3a0186fc431f155623bd21eff281052",
+      "published_sha256": "ead60c25feba1623e631b9954daef827f3a0186fc431f155623bd21eff281052",
+      "changed": false
+    },
+    "ignore_eos_ab_probe.py": {
+      "sha256": "a8bf5c42aec2d8779f9c9f92542bf5aaa52f3dd111a56345174bcb27ab99addf",
+      "published_sha256": "a8bf5c42aec2d8779f9c9f92542bf5aaa52f3dd111a56345174bcb27ab99addf",
+      "changed": false
+    },
+    "test_performance.sh": {
+      "sha256": "40a4a5347d947235b66a070d3f4b703d9a87685b2b0b49f51d389bb6ee04f4e1",
+      "published_sha256": "40a4a5347d947235b66a070d3f4b703d9a87685b2b0b49f51d389bb6ee04f4e1",
+      "changed": false
+    },
+    "README.md": {
+      "sha256": "ff747d7d10e523da8e12e630f46cc9973ae668baed06fdc0e13c7c100297ada3",
+      "published_as": "README.original.md",
+      "published_sha256": "48be17e2eb9644ed14ae1be8644c904505aaa77a98419bf894b91e64f219cc82",
+      "changed": true
+    },
+    "config.py": {
+      "sha256": "4be7c65b1d46a122d38175f3a2d3757129d328e7cdbd50bb60c11c2e60fcabe3",
+      "published_as": "templates/config.original.py",
+      "published_sha256": "2711fd2a06bb681184d6ccb9828200e532c4516c8aabcf1d28957ba986ef54e5",
+      "changed": true
+    },
+    "default_api.py": {
+      "sha256": "716c706413055a833a43eeb3b259b0fce61e1ece44cf79874caff1dda91f0f85",
+      "published_as": "templates/default_api.original.py",
+      "published_sha256": "716c706413055a833a43eeb3b259b0fce61e1ece44cf79874caff1dda91f0f85",
+      "changed": false
+    }
+  },
+  "redaction": "User identifiers replaced with xxx. Machine-only public sample endpoints changed to loopback. No evaluation data, logs, backups or generated temp_api.py are included."
+}

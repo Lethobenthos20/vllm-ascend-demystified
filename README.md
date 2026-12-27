@@ -15,6 +15,10 @@ Status: current — 教学代码，参考快照固定于 2026-12-10。
 
 这是**符号教学实现**：Python 控制流与请求/页池状态能够运行；张量操作记录为有依赖的节点，不产生模型数值，也不连接真实通信、NPU、Mooncake 或 ACL Graph。输出 token `2` 来自显式固定的小词表示例，绝不是模型预测。文件里的 `emit(...)` 是数值/设备边界；调度、分配、映射、接受/拒绝和分支写在边界之外。
 
+## AISBench 真实服务压测专题
+
+[RR、burstiness、并发与延迟](docs/rr-burstiness.md) 解释不限速、均匀和随机发包，以及单条 E2E 与整组测试时间的区别，附泊松分布图和已核对的 20 条实测对照。[实际使用的客户端脚本](tools/aisbench_test/README.md) 收录用户提供的完整真实测试脚本、配置与辅助模块，保留来源哈希，提供脱敏路径配置和离线结果读取。该客户端需要真实 AISBench 与模型服务，独立于本仓的符号教学引擎。
+
 ## 调度补充案例 · PR #26599
 
 [原讲义全文 · 15 页可检索 Markdown 与原版图](vllm/v1/core/sched/mamba-prefix-mtp.md) · [前缀查找和检查点](vllm/v1/core/sched/README.md#hybrid-prefix) · [Worker 选图](vllm/v1/worker/gpu/README.md#mixed-width)

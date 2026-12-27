@@ -1,0 +1,12 @@
+# Preserve real source bytes, including original trailing spaces.
+* -text
+aisbench_test.py whitespace=-blank-at-eol
+save_file.py whitespace=-blank-at-eol
+gen_multi_prefix_dataset.py whitespace=-blank-at-eol
+process_dataset.py whitespace=-blank-at-eol
+build_aisbench_exact_token_dataset.py whitespace=-blank-at-eol
+ignore_eos_ab_probe.py whitespace=-blank-at-eol,-blank-at-eof
+test_performance.sh whitespace=-blank-at-eol
+README.original.md whitespace=-blank-at-eol
+templates/config.original.py whitespace=-blank-at-eol
+templates/default_api.original.py whitespace=-blank-at-eol

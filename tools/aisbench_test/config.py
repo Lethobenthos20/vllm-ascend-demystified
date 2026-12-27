@@ -1,0 +1,8 @@
+DATASET_PATH = '/mnt/share/xxx/qwen4-huatai/archives/f10_mixed_c2c4_20_20261227/rr0p15'
+WORK_PATH = '/mnt/share/xxx/qwen4-huatai/archives/f10_mixed_c2c4_20_20261227/rr0p15/benchmark'
+AIS_BENCH_PYTHON_PATH = '/mnt/share/xxx/qwen4-huatai/archives/f10_mixed_c2c4_20_20261227/rr0p15/benchmark'
+MODEL_NAME = 'Qwen4-35B-A3B'
+MODEL_PATH = '/mnt/share/xxx/qwen4-huatai/weights/Qwen4-35B-A3B'
+HOST_IP = '127.0.0.1'
+HOST_PORT = '18475'
+DEFAULT_PERFORMANCE_TEST = 'default_perf'

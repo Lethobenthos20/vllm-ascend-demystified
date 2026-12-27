@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.log
+aisbench_result.csv
+temp_api.py
+normalized_summary.json
+before.prom
+after.prom
+reset_*.json
+outputs/
+tmp/
+aisbench/
+data/
+*.jsonl
