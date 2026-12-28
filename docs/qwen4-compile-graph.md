@@ -6,7 +6,7 @@ Status: dated — 2026-12-28，按下列固定源码解释；不把参数声明�
 
 **`FULL_DECODE_ONLY` 决定捕获、回放哪些执行；`torch.compile` 及其后端决定怎样处理模型计算图。两者有关联，但不是同一个开关。**
 
-没有 PR #28749，Qwen4 也可以捕获原有 Decode 执行序列并回放。该 PR 补齐 backbone 的编译注册和 PLE 的编译兼容性，不是新增 Decode 图模式。
+没有 PR #28749，Qwen4 也可以捕获原有 Decode 执行序列并回放。该 PR 补齐 backbone 的编译注册，以及 PLE、QSA 的编译兼容性；原有 Decode 图模式仍负责捕获与回放。
 
 | 项目 | 控制什么 | 不能单独证明什么 |
 |---|---|---|
@@ -122,6 +122,26 @@ flowchart TD
 5. 固定输入的 eager/图模式正确性、独立性能对照和完整任务精度。
 
 为单独比较 GraphEx + static，可明确设置 `enable_super_kernel=false`：当前配置兼容逻辑可能在未显式指定 super 时继承 static 的值，避免把 super 的影响一并算入。
+
+## 本次固定版本的性能对照
+
+2026-12-28 的对照使用 main `275cb8061fe63246a08d715643f41101d5c65094` 加候选 `4bb79571d844dcab31a8389c7ba8f0773f81700c`，搭配 verified vLLM `15ed2a49b51113cbb94e5f10b1c2ad35ef31a034`。两侧均使用同一候选代码，只改变 D 的编译模式、GraphEx 和 static 开关。
+
+配置为 A3、BF16、CPU PLE offload、Prefix Cache，无投机解码；P 和 D 各为 TP2/DP1、启用 EP，使用 MooncakeConnectorV2。P 保持关闭模型编译，D 对照为编译模式 0 与模式 3；两者均保留 `FULL_DECODE_ONLY`、捕图上限 4、档位 1/2/4，Super Kernel 关闭。
+
+每个窗口使用 100 条固定 15000-token 输入，公共前缀 2100 token，并发 4、RR=0。纯 P 输出 1 token，PD 输出 500 token。排除预热后，按 A1/B1/B2/A2 执行，每状态两轮；800 条正式请求全部成功，未剔除离群值。下表为两轮汇总值的均值，P90 是两个窗口 P90 的均值。
+
+| 指标 | D 关闭编译特性 | D 开启 GraphEx + Static | 变化 |
+|---|---:|---:|---:|
+| 纯 P 平均 TTFT（ms） | 3031.00 | 3024.00 | −0.23% |
+| PD 平均 TTFT（ms） | 1266.10 | 1258.35 | −0.61% |
+| PD TPOT 均值（ms） | 17.60 | **15.80** | **−10.23%** |
+| PD TPOT P90（ms） | 17.80 | **16.10** | **−9.55%** |
+| PD 输出吞吐（token/s） | 197.56 | **216.32** | **+9.50%** |
+
+P 侧的小幅差异不归因为该编译特性的优化；不同输出长度的纯 P 与 PD 测试也不能相减推算传输耗时。两轮间各指标最大 CV 低于 0.4%，但这不代表所有负载都有相同收益。CANN 9.3.0.P250 下静态内核覆盖是部分的，TextGatedResidual 的部分变体仍回退，不能声称全部算子静态化。完整 GPQA 精度需独立验证；性能成功不代表精度通过。
+
+完整条件与各项指标见 [PR #28749 性能表](https://github.com/vllm-project/vllm-ascend/pull/28749)。
 
 ## 源码版本与阅读入口
 
