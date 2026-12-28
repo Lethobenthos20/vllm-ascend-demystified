@@ -139,9 +139,19 @@ flowchart TD
 | PD TPOT P90（ms） | 17.80 | **16.10** | **−9.55%** |
 | PD 输出吞吐（token/s） | 197.56 | **216.32** | **+9.50%** |
 
-P 侧的小幅差异不归因为该编译特性的优化；不同输出长度的纯 P 与 PD 测试也不能相减推算传输耗时。两轮间各指标最大 CV 低于 0.4%，但这不代表所有负载都有相同收益。CANN 9.3.0.P250 下静态内核覆盖是部分的，TextGatedResidual 的部分变体仍回退，不能声称全部算子静态化。完整 GPQA 精度需独立验证；性能成功不代表精度通过。
+P 侧的小幅差异不归因为该编译特性的优化；不同输出长度的纯 P 与 PD 测试也不能相减推算传输耗时。两轮间各指标最大 CV 低于 0.4%，但这不代表所有负载都有相同收益。CANN 9.3.0.P250 下静态内核覆盖是部分的，TextGatedResidual 的部分变体仍回退，不能声称全部算子静态化。精度采用下述完整任务评测，性能结果本身不足以判断精度。
 
 完整条件与各项指标见 [PR #28749 性能表](https://github.com/vllm-project/vllm-ascend/pull/28749)。
+
+## 同一候选的 GPQA Diamond 精度
+
+同一固定候选完成 AISBench 全量 **198 题，173 题正确，正式精度 87.37%**，达到本次大于 86% 的目标。正式 JSON/CSV 与独立使用原后处理、评估器核算的分数一致；198 条输入提示词均与准备的数据逐字一致，全部请求成功，没有剔除样本。
+
+服务保持 BF16、CPU PLE offload、Prefix Cache，无投机解码；P 为 TP2/DP1、关闭模型编译，D 为 TP2/DP1、开启 GraphEx 与 Static Kernel。运行前后源码、原生库和进程身份一致。
+
+生成参数为思考模式开启、`reasoning_effort="xhigh"`、`preserve_thinking=true`、最大输出 140000、并发 4、流式请求、seed 20261219；temperature 1.0、top-p 0.95、top-k 20、min-p 0.0、repetition penalty 1.0、presence penalty 0.0。该服务的流式请求显式设置 `skip_special_tokens=false`，让思考结束控制 token 到达解析器；过滤该 token 可能把最终回答继续归入思考段。此处修正的是请求解析配置，采样分布与原 `extract_non_reasoning_content`、`GPQA_Simple_Eval_postprocess`、`GPQAEvaluator` 均未改动。
+
+请求结束原因核验为 **197 条正常停止、1 条达到 140000 输出上限、零错误或中止**。达到上限的记录仍有可提取的正确答案，计入 198 题分母；没有空最终回答或答案提取失败。完整精度与上述性能结果已写入 [PR #28749](https://github.com/vllm-project/vllm-ascend/pull/28749)。
 
 ## 源码版本与阅读入口
 
