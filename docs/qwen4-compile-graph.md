@@ -152,3 +152,4 @@ P 侧的小幅差异不归因为该编译特性的优化；不同输出长度的
 - [配置和硬件降级](https://github.com/vllm-project/vllm-ascend/blob/86f638ed2/vllm_ascend/ascend_config.py)：`AscendCompilationConfig`。
 - [图预热静态内核入口](https://github.com/vllm-project/vllm-ascend/blob/86f638ed2/vllm_ascend/worker/worker.py#L676)、[预热分支](https://github.com/vllm-project/vllm-ascend/blob/86f638ed2/vllm_ascend/worker/v2/aclgraph_utils.py#L73)及[静态内核运行时](https://github.com/vllm-project/vllm-ascend/blob/86f638ed2/vllm_ascend/compilation/static_kernel.py)。
 - [实际源码快照及来源清单](../references/qwen4-compile/README.md)。这些是阅读材料，独立于本仓无需 NPU 的符号教学引擎。
+- [当前候选的完整适配补丁](../references/qwen4-compile/pr28749-current/integration.patch)，含 backbone、PLE、QSA、对应回归测试和发布说明；固定基线与校验值见附件清单。

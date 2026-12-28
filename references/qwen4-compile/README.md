@@ -10,10 +10,12 @@ Status: dated — 2026-12-28。独立专题附件，不改变教学引擎的原�
 |---|---|---|
 | `ascend-main/` | vLLM-Ascend `86f638ed2` | AscendCompiler 后端选择、静态内核选项及预热编译入口、配置与 ACLGraph |
 | `pr28749/` | PR 原始候选 `b7ac44b5f` | backbone 编译注册、PLE 自定义算子、CPU fullgraph 回归用例 |
-| `pr28749-current/` | PR 后续候选 `4bb79571d` | QSA 请求运行期边界，避免 profiling 元数据固化为清零路径 |
+| `pr28749-current/` | PR 后续候选 `4bb79571d` | QSA 请求运行期边界，以及包含 backbone、PLE、QSA、测试和发布说明的完整适配补丁 |
 | `vllm/` | verified vLLM `a2bf3a188a584643c9e5ef558afa33badbae3959` | `support_torch_compile` 和图模式枚举 |
 
 文件名带 `_excerpt.py` 的内容是原文件指定行区间的摘录；其余为完整文件。`sources.json` 为每项记录公开仓库、完整提交、原路径、原始行区间、公开链接及 SHA256。原文件 SHA256 与附件 SHA256 分开记录；摘录附带原许可头，因此不能按原文件哈希比较附件。
+
+[完整适配补丁](pr28749-current/integration.patch) 由公开基线 `275cb8061fe63246a08d715643f41101d5c65094` 到候选 `4bb79571d844dcab31a8389c7ba8f0773f81700c` 的 Git diff 原样生成，共 6 个文件、165 行新增和 2 行删除，包含本次实际验证的所有适配改动。[补丁来源清单](patches.json) 记录基线、候选、文件列表和 SHA256；已分别验证可在基线上应用、在候选上反向应用，检查未修改工作树。历史摘录保留用于阅读原始实现，复用当前适配时应使用完整补丁及其固定基线。
 
 来源均为公开代码。代码版权仍归原作者及上游贡献者；本仓的整理、说明不改变其许可。这里的来源版本也不构成 PR 的实际设备正确性、性能或精度验证结论。
 

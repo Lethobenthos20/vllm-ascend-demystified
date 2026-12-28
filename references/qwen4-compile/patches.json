@@ -1,0 +1,18 @@
+[
+  {
+    "file": "pr28749-current/integration.patch",
+    "repository": "vllm-project/vllm-ascend",
+    "base_commit": "275cb8061fe63246a08d715643f41101d5c65094",
+    "head_commit": "4bb79571d844dcab31a8389c7ba8f0773f81700c",
+    "sha256": "01ce2119a99702743b455321d5c9dfa852296b04dc939c198e6fbf20be115ed4",
+    "files": [
+      "release_notes/fragments/28749.yaml",
+      "tests/ut/models/qwen4_exp/test_ple_internal_format.py",
+      "tests/ut/models/qwen4_exp/test_qsa_compile.py",
+      "vllm_ascend/models/qwen4_exp/model.py",
+      "vllm_ascend/models/qwen4_exp/ple.py",
+      "vllm_ascend/models/qwen4_exp/qsa.py"
+    ],
+    "url": "https://github.com/vllm-project/vllm-ascend/compare/275cb8061fe63246a08d715643f41101d5c65094...4bb79571d844dcab31a8389c7ba8f0773f81700c"
+  }
+]

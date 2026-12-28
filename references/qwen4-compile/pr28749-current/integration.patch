@@ -1,0 +1,248 @@
+diff --git a/release_notes/fragments/28749.yaml b/release_notes/fragments/28749.yaml
+new file mode 100644
+index 000000000..fc0707f3c
+--- /dev/null
++++ b/release_notes/fragments/28749.yaml
+@@ -0,0 +1,6 @@
++pr: 28749
++entries:
++  - category: feature
++    text: >-
++      Qwen4 now supports torch.compile on Ascend, including enhanced graph execution
++      and static kernel compilation with `enable_npugraph_ex` and `enable_static_kernel`.
+diff --git a/tests/ut/models/qwen4_exp/test_ple_internal_format.py b/tests/ut/models/qwen4_exp/test_ple_internal_format.py
+index 363f7225c..7bfd6809a 100644
+--- a/tests/ut/models/qwen4_exp/test_ple_internal_format.py
++++ b/tests/ut/models/qwen4_exp/test_ple_internal_format.py
+@@ -467,3 +467,33 @@ def test_legacy_prefill_patch_skips_removed_upstream_method() -> None:
+         "_ascend_original_short_conv_dilated_prefill_batched",
+     )
+     assert not hasattr(FusedPLELayer, "_short_conv_dilated_prefill_batched")
++
++
++@pytest.mark.parametrize("with_outer", [False, True])
++def test_short_conv_fullgraph_resolves_layer_at_runtime(monkeypatch: pytest.MonkeyPatch, with_outer: bool) -> None:
++    # A runtime layer lookup must survive tracing and graph reuse.
++    layer = SimpleNamespace(prefix="test.ple")
++    context = SimpleNamespace(no_compile_layers={})
++    monkeypatch.setattr("vllm.forward_context.get_forward_context", lambda: context)
++
++    def forward(x, residual, outer):
++        ple._ascend_ple_short_conv(layer, x, residual, outer)
++        return residual.clone()
++
++    lib = torch.library.Library("vllm", "IMPL", "CPU")
++    lib.impl("qwen4_exp_ascend_ple_short_conv_", ple._ascend_ple_short_conv_op)
++    compiled = torch.compile(forward, backend="eager", fullgraph=True)
++    x = torch.ones(1, 4)
++    outer = x * 3 if with_outer else None
++    for scale in (1, 2):
++
++        def update(inputs, residual, outer_residual, factor=scale):
++            residual.add_(inputs, alpha=factor)
++            if outer_residual is not None:
++                residual.add_(outer_residual)
++
++        context.no_compile_layers[layer.prefix] = SimpleNamespace(_ascend_short_conv_impl=update)
++        residual = torch.zeros_like(x)
++        expected = x * (scale + (3 if with_outer else 0))
++        torch.testing.assert_close(compiled(x, residual, outer), expected)
++        torch.testing.assert_close(residual, expected)
+diff --git a/tests/ut/models/qwen4_exp/test_qsa_compile.py b/tests/ut/models/qwen4_exp/test_qsa_compile.py
+new file mode 100644
+index 000000000..660db9316
+--- /dev/null
++++ b/tests/ut/models/qwen4_exp/test_qsa_compile.py
+@@ -0,0 +1,60 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-Ascend project
++
++from types import SimpleNamespace
++
++import pytest
++import torch
++from torch._dynamo.backends.registry import lookup_backend
++
++from vllm_ascend.models.qwen4_exp import qsa
++
++
++@pytest.mark.parametrize("backend_name", ["eager", "aot_eager"])
++@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
++def test_compiled_qsa_uses_request_metadata_after_profiling(
++    monkeypatch: pytest.MonkeyPatch, backend_name: str, dtype: torch.dtype
++) -> None:
++    # Trace with the profiling context, then replace its metadata and layer
++    # between requests. Neither may be captured as a Python constant.
++    context = SimpleNamespace(attn_metadata=None, no_compile_layers={})
++    monkeypatch.setattr(qsa, "get_forward_context", lambda: context)
++    layer = SimpleNamespace(layer_name="test.qsa")
++    seen = []
++
++    def runtime_forward(positions, hidden_states):
++        if context.attn_metadata is None:
++            return torch.zeros_like(hidden_states)
++        scale = context.attn_metadata["scale"]
++        seen.append(scale)
++        return hidden_states + positions[:, None].to(dtype) * scale
++
++    context.no_compile_layers[layer.layer_name] = SimpleNamespace(forward=runtime_forward)
++    library = torch.library.Library("vllm", "IMPL", "CPU")
++    library.impl("qwen4_exp_ascend_qsa_forward", qsa._qsa_forward)
++    graphs = []
++
++    def backend(graph, example_inputs):
++        graphs.append(graph)
++        assert context.attn_metadata is None
++        # Compilation starts without request metadata; execution gets it.
++        context.attn_metadata = {"scale": 2}
++        return lookup_backend(backend_name)(graph, example_inputs)
++
++    def forward(positions, hidden_states):
++        return qsa.AscendQwen4ExpQSAAttention.forward(layer, positions, hidden_states)
++
++    compiled = torch.compile(forward, backend=backend, fullgraph=True, dynamic=True)
++    hidden = torch.ones(3, 4, dtype=dtype)
++    positions = torch.arange(hidden.shape[0], dtype=torch.int64)
++    first = compiled(positions, hidden)
++    torch.testing.assert_close(first, hidden + positions[:, None].to(dtype) * 2)
++    context.attn_metadata = {"scale": 3}
++    torch.testing.assert_close(compiled(positions, hidden), hidden + positions[:, None].to(dtype) * 3)
++    assert seen == [2, 3]
++    assert len(graphs) == 1
++    assert any(
++        node.target
++        in (torch.ops.vllm.qwen4_exp_ascend_qsa_forward, torch.ops.vllm.qwen4_exp_ascend_qsa_forward.default)
++        for node in graphs[0].graph.nodes
++    )
+diff --git a/vllm_ascend/models/qwen4_exp/model.py b/vllm_ascend/models/qwen4_exp/model.py
+index c6528b34f..b5cd8f856 100644
+--- a/vllm_ascend/models/qwen4_exp/model.py
++++ b/vllm_ascend/models/qwen4_exp/model.py
+@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
+ 
+ import torch
+ from typing_extensions import Self
++from vllm.compilation.decorators import support_torch_compile
+ from vllm.config import VllmConfig
+ from vllm.distributed import get_pcp_group, get_pp_group, get_tp_group
+ from vllm.forward_context import get_forward_context
+@@ -284,6 +285,9 @@ def filter_skipped_qsa_scales(
+     return ((name, weight) for name, weight in weights if name not in skipped)
+ 
+ 
++@support_torch_compile(
++    dynamic_arg_dims={"input_ids": 0, "positions": -1, "intermediate_tensors": 0, "inputs_embeds": 0}
++)
+ class AscendQwen4ExpModel(upstream_model.Qwen4ExpModel, EagleModelMixin):
+     """Qwen4Exp backbone with Ascend graph and DFlash2 auxiliary outputs."""
+ 
+diff --git a/vllm_ascend/models/qwen4_exp/ple.py b/vllm_ascend/models/qwen4_exp/ple.py
+index dade1ebbd..128fc5476 100644
+--- a/vllm_ascend/models/qwen4_exp/ple.py
++++ b/vllm_ascend/models/qwen4_exp/ple.py
+@@ -29,7 +29,7 @@ from vllm.distributed import get_pcp_group
+ from vllm.logger import logger
+ from vllm.model_executor.layers.mamba.checkpoint import MambaPrefillCheckpointExporter
+ from vllm.models.qwen4_exp.amd.ple_layer import Qwen4ExpPLELayer
+-from vllm.utils.torch_utils import async_tensor_h2d
++from vllm.utils.torch_utils import async_tensor_h2d, direct_register_custom_op
+ from vllm.v1.attention.backends.short_conv_attn import (
+     PleShortConvAttentionBackend,
+     PleShortConvAttentionMetadataBuilder,
+@@ -508,6 +508,40 @@ def _patch_legacy_prefill(ple_layer_cls: type[Any]) -> None:
+     setattr(ple_layer_cls, method_name, _short_conv_dilated_prefill_batched)
+ 
+ 
++def _ascend_ple_short_conv_op(
++    inputs: torch.Tensor, residual: torch.Tensor, outer_residual: torch.Tensor | None, layer_name: str
++) -> None:
++    """Keep NPU format options and per-request convolution state outside Dynamo."""
++    from vllm.forward_context import get_forward_context
++
++    layer = get_forward_context().no_compile_layers[layer_name]
++    layer._ascend_short_conv_impl(inputs, residual, outer_residual)
++
++
++def _ascend_ple_short_conv_fake(
++    inputs: torch.Tensor, residual: torch.Tensor, outer_residual: torch.Tensor | None, layer_name: str
++) -> None:
++    return None
++
++
++direct_register_custom_op(
++    op_name="qwen4_exp_ascend_ple_short_conv_",
++    op_func=_ascend_ple_short_conv_op,
++    fake_impl=_ascend_ple_short_conv_fake,
++    mutates_args=["residual"],
++    dispatch_key="PrivateUse1",
++)
++
++
++def _ascend_ple_short_conv(
++    self: Any, inputs: torch.Tensor, residual: torch.Tensor, outer_residual: torch.Tensor | None
++) -> None:
++    if torch.compiler.is_compiling():
++        torch.ops.vllm.qwen4_exp_ascend_ple_short_conv_(inputs, residual, outer_residual, self.prefix)
++    else:
++        self._ascend_short_conv_impl(inputs, residual, outer_residual)
++
++
+ def patch_upstream_ple_short_conv() -> None:
+     """Install Ascend PLE runtime adaptations on the upstream classes."""
+     from vllm.models.qwen4_exp.amd import ple_layer as upstream_ple_layer
+@@ -524,7 +558,8 @@ def patch_upstream_ple_short_conv() -> None:
+     if not hasattr(Qwen4ExpPLELayer, original_attr):
+         original = Qwen4ExpPLELayer._short_conv
+         setattr(Qwen4ExpPLELayer, original_attr, original)
+-        Qwen4ExpPLELayer._short_conv = _wrap_ple_short_conv(original)
++        Qwen4ExpPLELayer._ascend_short_conv_impl = _wrap_ple_short_conv(original)
++        Qwen4ExpPLELayer._short_conv = _ascend_ple_short_conv
+ 
+     patch_modelslim_ple()
+ 
+diff --git a/vllm_ascend/models/qwen4_exp/qsa.py b/vllm_ascend/models/qwen4_exp/qsa.py
+index 6c090e7d9..22538d241 100644
+--- a/vllm_ascend/models/qwen4_exp/qsa.py
++++ b/vllm_ascend/models/qwen4_exp/qsa.py
+@@ -2519,6 +2519,13 @@ class AscendQwen4ExpQSAAttention(upstream_qsa.Qwen4ExpQSAAttention):
+         return AutoWeightsLoader(self).load_weights(weights, mapper=mapper)
+ 
+     def forward(self, positions: torch.Tensor, hidden_states: torch.Tensor) -> torch.Tensor:
++        if torch.compiler.is_compiling():
++            # Profiling has no attention metadata. Keep the complete QSA
++            # transaction opaque so that branch is evaluated for each request,
++            # rather than compiling the profiling zero-output path permanently.
++            return torch.ops.vllm.qwen4_exp_ascend_qsa_forward(
++                hidden_states, positions, _encode_layer_name(self.layer_name)
++            )
+         # A merged C8 layer no longer owns an independent index_qk_proj.
+         # Keep the original fallback for all unmerged quantized layouts.
+         if not self.fuse_indexer_projection and (
+@@ -3110,6 +3117,27 @@ class AscendQwen4ExpQSAAttention(upstream_qsa.Qwen4ExpQSAAttention):
+         maybe_save_kv_layer_to_connector(self.layer_name, list(self.kv_cache))
+ 
+ 
++def _qsa_forward(
++    hidden_states: torch.Tensor, positions: torch.Tensor, layer_name: LayerNameType
++) -> torch.Tensor:
++    layer = get_forward_context().no_compile_layers[_resolve_layer_name(layer_name)]
++    return layer.forward(positions, hidden_states)
++
++
++def _qsa_forward_fake(
++    hidden_states: torch.Tensor, positions: torch.Tensor, layer_name: LayerNameType
++) -> torch.Tensor:
++    return torch.empty_like(hidden_states)
++
++
++direct_register_custom_op(
++    op_name="qwen4_exp_ascend_qsa_forward",
++    op_func=_qsa_forward,
++    fake_impl=_qsa_forward_fake,
++    mutates_args=[],
++)
++
++
+ def _qsa_shared_dynamic_quant_with_output(
+     hidden_states: torch.Tensor,
+     positions: torch.Tensor,
