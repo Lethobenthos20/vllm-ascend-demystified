@@ -1,6 +1,6 @@
 # Qwen4：模型编译、增强图、静态内核与 Decode 图回放
 
-Status: dated — 2026-12-27，按下列固定源码解释；不把参数声明当作设备执行证据。
+Status: dated — 2026-12-28，按下列固定源码解释；不把参数声明当作设备执行证据。
 
 ## 先回答最容易混淆的问题
 
@@ -13,26 +13,31 @@ Status: dated — 2026-12-27，按下列固定源码解释；不把参数声明�
 | `FULL_DECODE_ONLY` | 对满足运行条件的 uniform Decode 使用完整图捕获与回放；其他批次按调度和后端能力处理 | 模型已进入 Dynamo/FX 编译、静态内核已执行 |
 | `support_torch_compile` | 声明模型支持 vLLM 的编译包装及动态输入维度 | 每个算子都被优化，或任意输入都能无回退执行 |
 | `enable_npugraph_ex` | 在 AscendCompiler 中选择增强图编译后端 | 仅有配置日志不能证明模型抵达该后端 |
-| `enable_static_kernel` | 在上述后端中为支持的算子、形状启用静态内核优化 | 所有算子都变成静态内核，或性能必然提高 |
+| `enable_static_kernel` | 为支持的算子、形状启用静态内核优化；接入点取决于 GraphEx 是否开启 | 所有算子都变成静态内核，或性能必然提高 |
 
 ## 两个优化都需要模型编译吗？
 
-**对本文所跟踪的 vLLM-Ascend `AscendCompiler` 路径而言，是：它们通过模型计算图编译流程接入，但不是两个独立、重复的整模型编译过程。**
+**GraphEx 的模型图后端需要模型进入编译流程；static kernel 在这个版本有两种接入方式，不能一概说它必须依赖模型的 `support_torch_compile` 注册。**
+
+本次实验同时开启两个选项，使用下面的模型编译路径：
 
 1. `AscendCompiler.compile()` 收到 FX 图。
 2. `enable_npugraph_ex=true` 时进入 `npugraph_ex_compile()`；否则走 `fusion_pass_compile()`。
 3. 增强图后端配置中，`enable_static_kernel=true` 才设置 `static_kernel_compile=True`，旧后端接口使用对应的嵌套配置。
 4. `initialize_cache()` 只有在 **GraphEx 与 static 同时开启**时才初始化该静态内核运行时。
 
-因此，GraphEx 可以开启而 static 关闭；在这条集成路径中，**只打开 static、关闭 GraphEx，不等于静态内核已经启用**。这不是声称所有 CANN 或第三方静态内核机制都必须经过此接口。
+因此，GraphEx 可以开启而 static 关闭。两个选项同时开启时，不能仅凭捕图完成就断定模型编译及静态优化生效。
 
-| 模型进入编译 | GraphEx | Static | 本文路径的含义 |
+**另一路径是 `enable_npugraph_ex=false`、`enable_static_kernel=true`：** `NPUWorker._make_model_runner()` 使用 `capture=True` 初始化静态内核运行时，图管理器的 `_warmup_for_capture()` 调用 `prepare_static_kernels()`，由 `compile_static_kernel()` 在预热执行期间收集并编译算子，再继续捕图。这条路径不以 backbone 的 Dynamo/FX 编译入口为前提，仍然会发生算子编译，并且有 PP=1、隔离安装能力和投机并行配置等限制。它不是“不开 GraphEx 就静态优化无效”。
+
+| 模型进入编译 | GraphEx | Static | 这个版本的接入含义 |
 |---|---|---|---|
-| 否 | 任意 | 任意 | 这些配置不足以证明编译后端执行；独立的图捕获仍可能成功 |
+| 否 | true | 任意 | 这些配置不足以证明模型编译后端执行；独立的图捕获仍可能成功 |
+| 不要求 | false | true | 支持条件满足时，在图预热阶段收集、编译静态内核 |
 | 是 | false | false | 使用其他 Ascend FX 融合编译路径 |
 | 是 | true | false | 增强图后端，无该静态内核优化 |
 | 是 | true | true | 增强图后端，并尝试支持范围内的静态内核优化 |
-| 是 | false | true | 不会因此进入本文的 GraphEx 静态内核初始化、编译路径 |
+| 是 | false | true | 模型走其他 Ascend FX 路径，静态内核通过图预热入口接入 |
 
 硬件能力不支持时，配置层还可能主动关闭相关选项。最终应核对生效配置和运行路径，不能只看原始命令行。
 
@@ -64,7 +69,10 @@ flowchart TD
     E --> I
     I --> J[按 FULL_DECODE_ONLY 等模式捕获]
     J --> K[正式请求选择图并回放]
-    L[未进入模型编译的原有执行] --> J
+    L[未进入模型编译的原有执行] --> M{GraphEx 关闭且 Static 开启?}
+    M -->|是且支持条件满足| N[预热时收集并编译静态内核]
+    N --> J
+    M -->|否| J
 ```
 
 这张图描述两层职责，不表示所有后端都严格只有一次预热、一次编译或一次捕获。实际启动可能为多个形状、层或图分段反复准备。
@@ -109,4 +117,5 @@ flowchart TD
 - Qwen4 适配：[PR #28749](https://github.com/vllm-project/vllm-ascend/pull/28749)，原始候选 `b7ac44b5f`；本页原理说明不等于该 PR 的设备验证结论。
 - [AscendCompiler 与后端选项](https://github.com/vllm-project/vllm-ascend/blob/86f638ed2/vllm_ascend/compilation/compiler_interface.py)：`compile()`、`initialize_cache()`、`_configure_backend()`。
 - [配置和硬件降级](https://github.com/vllm-project/vllm-ascend/blob/86f638ed2/vllm_ascend/ascend_config.py)：`AscendCompilationConfig`。
+- [图预热静态内核入口](https://github.com/vllm-project/vllm-ascend/blob/86f638ed2/vllm_ascend/worker/worker.py#L676)、[预热分支](https://github.com/vllm-project/vllm-ascend/blob/86f638ed2/vllm_ascend/worker/v2/aclgraph_utils.py#L73)及[静态内核运行时](https://github.com/vllm-project/vllm-ascend/blob/86f638ed2/vllm_ascend/compilation/static_kernel.py)。
 - [实际源码快照及来源清单](../references/qwen4-compile/README.md)。这些是阅读材料，独立于本仓无需 NPU 的符号教学引擎。

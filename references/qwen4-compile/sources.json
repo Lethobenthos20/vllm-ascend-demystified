@@ -108,5 +108,18 @@
     "source_file_sha256": "d43291dcf4f3e306453525079f37506c14776d8efd6b79071a8b929af271a017",
     "url": "https://github.com/vllm-project/vllm/blob/a2bf3a188a584643c9e5ef558afa33badbae3959/vllm/config/compilation.py#L168",
     "includes_original_license_header": true
+  },
+  {
+    "file": "ascend-main/vllm_ascend/compilation/static_kernel.py",
+    "repository": "vllm-project/vllm-ascend",
+    "commit": "86f638ed289d480cac305f2a94b1fdbfbe74f3b5",
+    "path": "vllm_ascend/compilation/static_kernel.py",
+    "source_lines": [
+      1,
+      97
+    ],
+    "sha256": "1f9d7d569c274997a781341b283258dfde2378a990faa9bf2a610d9769d0e0d7",
+    "source_file_sha256": "1f9d7d569c274997a781341b283258dfde2378a990faa9bf2a610d9769d0e0d7",
+    "url": "https://github.com/vllm-project/vllm-ascend/blob/86f638ed289d480cac305f2a94b1fdbfbe74f3b5/vllm_ascend/compilation/static_kernel.py#L1"
   }
 ]

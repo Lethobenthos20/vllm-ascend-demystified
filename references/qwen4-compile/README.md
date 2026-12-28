@@ -1,6 +1,6 @@
 # Qwen4 编译与图回放：真实源码阅读附件
 
-Status: dated — 2026-12-27。独立专题附件，不改变教学引擎的原固定快照。
+Status: dated — 2026-12-28。独立专题附件，不改变教学引擎的原固定快照。
 
 [原理、区别与常见问题](../../docs/qwen4-compile-graph.md) 从模型编译入口读到增强图、静态内核以及 Decode 捕获和回放。
 
@@ -8,7 +8,7 @@ Status: dated — 2026-12-27。独立专题附件，不改变教学引擎的原�
 
 | 目录 | 来源 | 阅读重点 |
 |---|---|---|
-| `ascend-main/` | vLLM-Ascend `86f638ed2` | AscendCompiler 后端选择、静态内核选项、配置与 ACLGraph |
+| `ascend-main/` | vLLM-Ascend `86f638ed2` | AscendCompiler 后端选择、静态内核选项及预热编译入口、配置与 ACLGraph |
 | `pr28749/` | PR 原始候选 `b7ac44b5f` | backbone 编译注册、PLE 自定义算子、CPU fullgraph 回归用例 |
 | `vllm/` | verified vLLM `a2bf3a188a584643c9e5ef558afa33badbae3959` | `support_torch_compile` 和图模式枚举 |
 
