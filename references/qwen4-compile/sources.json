@@ -121,5 +121,18 @@
     "sha256": "1f9d7d569c274997a781341b283258dfde2378a990faa9bf2a610d9769d0e0d7",
     "source_file_sha256": "1f9d7d569c274997a781341b283258dfde2378a990faa9bf2a610d9769d0e0d7",
     "url": "https://github.com/vllm-project/vllm-ascend/blob/86f638ed289d480cac305f2a94b1fdbfbe74f3b5/vllm_ascend/compilation/static_kernel.py#L1"
+  },
+  {
+    "file": "pr28749-current/vllm_ascend/models/qwen4_exp/qsa.py",
+    "repository": "vllm-project/vllm-ascend",
+    "commit": "4bb79571d844dcab31a8389c7ba8f0773f81700c",
+    "path": "vllm_ascend/models/qwen4_exp/qsa.py",
+    "source_lines": [
+      1,
+      3236
+    ],
+    "sha256": "cfd60329a6020be2ebfea5b148391e6b1ed004ecbc5fa0c780e7cc30fd8dbb2c",
+    "source_file_sha256": "cfd60329a6020be2ebfea5b148391e6b1ed004ecbc5fa0c780e7cc30fd8dbb2c",
+    "url": "https://github.com/vllm-project/vllm-ascend/blob/4bb79571d844dcab31a8389c7ba8f0773f81700c/vllm_ascend/models/qwen4_exp/qsa.py#L1"
   }
 ]
